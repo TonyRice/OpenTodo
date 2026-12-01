@@ -20,6 +20,16 @@ type Project struct {
 	ParentID string `json:"parent_id,omitempty"`
 }
 
+// Section is the slice of a section /name matching needs.
+type Section struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	ProjectID string `json:"project_id"`
+	Position  int64  `json:"position,omitempty"`
+	CreatedAt int64  `json:"created_at,omitempty"`
+	Deleted   bool   `json:"deleted,omitempty"`
+}
+
 // MaxEstimateMinutes mirrors the server's bound (one week).
 const MaxEstimateMinutes = 10080
 
@@ -230,6 +240,156 @@ func matchSpent(token string) (spent, estimate int, ok bool) {
 // matchProjectPath resolves a "#Parent/Child" token (smart-title-tokens D2): every
 // segment matches a project name exactly (folded) and each is the parent of the next.
 // No prefix matching. Mirrors matchProjectPath in web/src/lib/nlp/attributes.ts.
+// sectionParts splits /Section or /Project/Section into its project path and
+// section name; ok is false for anything else.
+func sectionParts(token string) (projectPath, name string, ok bool) {
+	if !strings.HasPrefix(token, "/") || len(token) < 2 {
+		return "", "", false
+	}
+	parts := strings.Split(token[1:], "/")
+	for _, p := range parts {
+		if p == "" {
+			return "", "", false
+		}
+	}
+	return strings.Join(parts[:len(parts)-1], "/"), parts[len(parts)-1], true
+}
+
+func liveSections(sections []Section, projects []Project) []Section {
+	live := map[string]bool{}
+	for _, p := range projects {
+		if !p.Archived && !p.Deleted {
+			live[p.ID] = true
+		}
+	}
+	out := make([]Section, 0, len(sections))
+	for _, s := range sections {
+		if !s.Deleted && live[s.ProjectID] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func sectionLess(a, b Section) bool {
+	if a.Position != b.Position {
+		return a.Position < b.Position
+	}
+	if a.CreatedAt != b.CreatedAt {
+		return a.CreatedAt < b.CreatedAt
+	}
+	return a.ID < b.ID
+}
+
+func pickSection(candidates []Section, want string, oneProject bool) *Section {
+	var exact, prefix []Section
+	for _, s := range candidates {
+		f := foldName(s.Name)
+		if f == want {
+			exact = append(exact, s)
+		}
+		if strings.HasPrefix(f, want) {
+			prefix = append(prefix, s)
+		}
+	}
+	if len(exact) == 1 {
+		return &exact[0]
+	}
+	if len(exact) > 1 {
+		if !oneProject {
+			return nil
+		}
+		sort.SliceStable(exact, func(i, j int) bool { return sectionLess(exact[i], exact[j]) })
+		return &exact[0]
+	}
+	if len(prefix) == 1 {
+		return &prefix[0]
+	}
+	return nil
+}
+
+// MatchSection resolves /Section or /Project/Section against the live sections
+// of the projects the field offers. A bare token resolves only in currentProjectID
+// when given; otherwise only when one live section in the account matches.
+// Mirrors matchSection in web/src/lib/nlp/attributes.ts.
+func MatchSection(token string, sections []Section, projects []Project, currentProjectID string) *Section {
+	projectPath, name, ok := sectionParts(token)
+	if !ok {
+		return nil
+	}
+	want := foldName(name)
+	if want == "" {
+		return nil
+	}
+	live := liveSections(sections, projects)
+	if projectPath != "" {
+		project := matchProject("#"+projectPath, projects)
+		if project == nil {
+			return nil
+		}
+		var in []Section
+		for _, s := range live {
+			if s.ProjectID == project.ID {
+				in = append(in, s)
+			}
+		}
+		return pickSection(in, want, true)
+	}
+	if currentProjectID != "" {
+		var in []Section
+		for _, s := range live {
+			if s.ProjectID == currentProjectID {
+				in = append(in, s)
+			}
+		}
+		return pickSection(in, want, true)
+	}
+	return pickSection(live, want, false)
+}
+
+// SectionMiss says why a /token names no section: ambiguous (with the count) or
+// none. ok is false for a path whose project does not resolve, so ordinary paths
+// stay silent. Mirrors sectionMiss in web/src/lib/nlp/attributes.ts.
+func SectionMiss(token string, sections []Section, projects []Project, currentProjectID string) (ambiguous bool, count int, ok bool) {
+	projectPath, name, valid := sectionParts(token)
+	if !valid {
+		return false, 0, false
+	}
+	want := foldName(name)
+	if want == "" || MatchSection(token, sections, projects, currentProjectID) != nil {
+		return false, 0, false
+	}
+	var candidates []Section
+	if projectPath != "" {
+		project := matchProject("#"+projectPath, projects)
+		if project == nil {
+			return false, 0, false
+		}
+		for _, s := range liveSections(sections, projects) {
+			if s.ProjectID == project.ID {
+				candidates = append(candidates, s)
+			}
+		}
+	} else {
+		candidates = liveSections(sections, projects)
+		if currentProjectID != "" {
+			var in []Section
+			for _, s := range candidates {
+				if s.ProjectID == currentProjectID {
+					in = append(in, s)
+				}
+			}
+			candidates = in
+		}
+	}
+	for _, s := range candidates {
+		if strings.HasPrefix(foldName(s.Name), want) {
+			count++
+		}
+	}
+	return count > 1, count, true
+}
+
 func matchProjectPath(token string, projects []Project) *Project {
 	raw := strings.Split(token[1:], "/")
 	parts := make([]string, len(raw))

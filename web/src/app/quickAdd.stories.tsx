@@ -20,6 +20,12 @@ const projects = [
   { id: 'p-home', name: 'Home', parent_id: null },
 ]
 const labels = [label('l-errand', 'errand', HEX.orange), label('l-deep', 'deep-work', HEX.violet)]
+// The sections a `/` token resolves: `/Section` in the current project, or
+// `/Project/Section` anywhere (quick-add-section-token).
+const sections = [
+  { id: 's-web-backlog', name: 'Backlog', project_id: 'p-web' },
+  { id: 's-home-errands', name: 'Errands', project_id: 'p-home' },
+]
 
 /** The quick add sits under the page header, in the list's width. */
 function Frame({ children }: { children: ReactNode }) {
@@ -53,12 +59,12 @@ function HighContrastSurface() {
 }
 export const SurfaceHighContrast: StoryObj = { render: () => <HighContrastSurface /> }
 
-/** A typed line with every attribute: the date, a nested project, a label, the priority and an estimate become chips. */
+/** A typed line with every attribute: the date, a nested project, its section, a label, the priority and an estimate become chips. */
 export const WithChips: StoryObj = {
   render: () => (
     <Frame>
-      <QuickAdd placeholder="Add a task to Inbox" projects={projects} labels={labels} onAdd={noop} hideHint
-        initialValue="Call the bank tomorrow 3pm #Website @errand p1 +30m" />
+      <QuickAdd placeholder="Add a task to Inbox" projects={projects} labels={labels} sections={sections} projectId="p-web" onAdd={noop} hideHint
+        initialValue="Call the bank tomorrow 3pm #Website /Backlog @errand p1 +30m" />
     </Frame>
   ),
 }
@@ -73,7 +79,7 @@ export const NewLabel: StoryObj = {
 }
 
 /** Typing `#web`: the project list under the field, Create last (smart-title-tokens). */
-function Suggesting({ line }: { line: string }) {
+function Suggesting({ line, projectId }: { line: string; projectId?: string }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     const el = ref.current
@@ -86,13 +92,16 @@ function Suggesting({ line }: { line: string }) {
   return (
     <Frame>
       <div className="pb-48">
-        <QuickAdd ref={ref} placeholder="Add a task to Inbox" projects={projects} labels={labels} onAdd={noop} hideHint initialValue={line} />
+        <QuickAdd ref={ref} placeholder="Add a task to Inbox" projects={projects} labels={labels} sections={sections} projectId={projectId} onAdd={noop} hideHint initialValue={line} />
       </div>
     </Frame>
   )
 }
 
 export const ProjectSuggestions: StoryObj = { render: () => <Suggesting line="Plan the launch #web" /> }
+
+/** Typing `/Back`: the sections of the current project and the rest, each with its project's path, Create last. */
+export const SectionSuggestions: StoryObj = { render: () => <Suggesting line="File the receipts /Back" projectId="p-web" /> }
 
 /** A #token that names no project stays in the title, and a grey chip says so; a new label is named. */
 export const UnmatchedToken: StoryObj = {
@@ -108,17 +117,17 @@ export const UnmatchedToken: StoryObj = {
 export const Palette: StoryObj = {
   render: () => (
     <div className="max-w-[40rem] overflow-hidden rounded-popover border border-strong bg-pop shadow-3">
-      <QuickAdd layout="palette" placeholder="Add a task…" projects={projects} labels={labels} onAdd={noop} onAddAndOpen={noop} hideHint
-        initialValue="Call the bank tomorrow 3pm #Website @errand p2" escape={{ label: 'Close', run: () => {} }} />
+      <QuickAdd layout="palette" placeholder="Add a task…" projects={projects} labels={labels} sections={sections} projectId="p-web" onAdd={noop} onAddAndOpen={noop} hideHint
+        initialValue="Call the bank tomorrow 3pm #Website /Backlog @errand p2" escape={{ label: 'Close', run: () => {} }} />
     </div>
   ),
 }
 
-/** The phone's sheet (palette-quick-add D7): neutral chips, a dashed placeholder for the label, the tool row and send. */
+/** The phone's sheet (palette-quick-add D7): neutral chips, a dashed placeholder for the label, the tool row and send; the Section tool starts `/`. */
 export const PhoneSheet: StoryObj = {
   render: () => (
     <div className="max-w-sm rounded-t-popover border-t border-strong bg-pop pt-3 shadow-3">
-      <QuickAdd layout="sheet" placeholder="Add a task…" projects={projects} labels={labels} onAdd={noop} hideHint initialValue="Call the bank tomorrow 3pm #Home" />
+      <QuickAdd layout="sheet" placeholder="Add a task…" projects={projects} labels={labels} sections={sections} projectId="p-home" onAdd={noop} hideHint initialValue="Call the bank tomorrow 3pm #Home /Errands" />
     </div>
   ),
 }

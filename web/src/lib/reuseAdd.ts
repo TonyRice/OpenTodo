@@ -10,13 +10,14 @@ import { canEditTasks, membershipMap, roleOf } from './sharing'
 import { positionAtEnd } from './ordering'
 import { duplicateLosers, findMatch, isReusable, sortsIntoAisles, type ReuseMatch } from './reusable'
 import { AISLE_ICONS, aisleForTitle, aisleName, loadVocabularies, missingAisles, sectionForAisle, type Aisle } from './aisles'
+import { endOfSection } from './sections'
 import { currentLanguage, t } from './i18n'
 import { uuid } from './ids'
 import type { AssistantUndo } from './db'
 import type { Task } from './types'
 
 /** The item an add to a reusable list matches, or null (not a reusable list, a subtask, a win, no match). */
-export async function reuseMatchFor(input: Pick<NewTaskInput, 'title' | 'project_id' | 'parent_id' | 'completed' | 'links' | 'files'>): Promise<ReuseMatch<Task> | null> {
+export async function reuseMatchFor(input: Pick<NewTaskInput, 'title' | 'project_id' | 'section_id' | 'parent_id' | 'completed' | 'links' | 'files'>): Promise<ReuseMatch<Task> | null> {
   const pid = input.project_id
   // A line with a link or a pasted file is an item of its own: they would be lost on a reused one (quick-add-links D2, quick-add-files D5).
   if (!pid || input.parent_id || input.completed || input.links?.length || input.files?.length) return null
@@ -29,7 +30,8 @@ export async function reuseMatchFor(input: Pick<NewTaskInput, 'title' | 'project
 /**
  * Reopens a matched item in place as one undoable batch, with what the add typed
  * applied to it as edits (D3): a due date, a priority, labels (added to its own),
- * a deadline, a start, an energy, an estimate. Its section, notes and labels stay.
+ * a deadline, a start, an energy, an estimate. A typed section moves it, last in
+ * that section; its notes and other labels stay.
  */
 export async function reopenItem(task: Task, input: NewTaskInput): Promise<AssistantUndo | null> {
   const patch: Record<string, unknown> = { completed_at: null, completed_by: null }
@@ -41,6 +43,10 @@ export async function reopenItem(task: Task, input: NewTaskInput): Promise<Assis
   if (input.start) patch.start = input.start
   if (input.energy) patch.energy = input.energy
   if (input.estimate_minutes) patch.estimate_minutes = input.estimate_minutes
+  if (input.section_id && input.section_id !== task.section_id) {
+    patch.section_id = input.section_id
+    patch.position = await endOfSection(task, input.section_id)
+  }
   await getDeviceId()
   const changes: Change[] = [{ entity: 'task', entityId: task.id, patch }]
   return applyBatch(await toProposed(changes, await membershipMap()), { source: 'action', label: t('{title} is back on the list', { title: task.title }) })

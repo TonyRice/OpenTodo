@@ -12,19 +12,21 @@ card: board
 
 <picture><source srcset="images/board-dark.webp" media="(prefers-color-scheme: dark)"><img src="images/board-light.webp" alt="The Q4 launch project as a board with the columns No section, Backlog, This week and Review."></picture>
 
-Sections divide a project into parts, like "Planning" and "Waiting". A project can be a list with headings, a board with a column per section, or a timeline of its dates.
+Sections divide a project into parts, like "Planning" and "Waiting". A project can be a list, a board with a column per section, or a timeline.
 
 ## Add a section
 
-Open a project and select **+ Add section** at the bottom of the list or after the last column of a board. Type a name and press <kbd>Enter</kbd>.
+Open a project and select **+ Add section** at the end of the list or board. Type a name and press <kbd>Enter</kbd>.
 
 <picture><source srcset="images/project-list-dark.webp" media="(prefers-color-scheme: dark)"><img src="images/project-list-light.webp" alt="A project in list layout with the section headings Planning and In progress, each with a task count and a plus button."></picture>
 
-Each heading shows how many open tasks it holds. Tasks without a section are listed first under **No section**.
+Each heading shows its open task count. Tasks without a section come first under **No section**.
 
 ## Add tasks to a section
 
 Select the **+** on a section heading and type: the task goes straight into that section. You can also open any task and choose a **Section** in its panel.
+
+Quick add takes one too: `/Backlog` in the project, or `/Project/Backlog` anywhere ([syntax](quick-add.md#sections)); appending it to a title moves the task. A subtask keeps the token.
 
 ## Rename, reorder or delete a section
 
@@ -43,7 +45,7 @@ Fold a section with the small arrow next to its name. Folding is remembered on t
 At the top of the project, choose **Board** (or press <kbd>v</kbd>). Each section becomes a column, with **No section** first. <kbd>v</kbd> cycles through **List**, **Board**, **Timeline** and [**Calendar**](calendar-filter.md#a-project-as-a-calendar).
 
 
-The choice is remembered per project on each device. On a phone the board shows one column at a time: swipe sideways or tap a dot above the columns; "No section" is a column only while it has open tasks.
+The choice is remembered per project on each device. On a phone the board shows one column at a time: swipe or tap a dot above the columns; "No section" shows only while it has tasks.
 
 ## Move cards between columns
 
@@ -51,9 +53,9 @@ The choice is remembered per project on each device. On a phone the board shows 
 - **Keyboard:** select a card and press <kbd>Shift</kbd>+<kbd>→</kbd> or <kbd>Shift</kbd>+<kbd>←</kbd>.
 - **Panel:** open the task and pick another **Section**.
 
-The keyboard and the panel put the card last in the new column.
+The keyboard and the panel place it last.
 
-Cards show up to three [custom field](custom-fields.md) values as badges, such as **Cost 1,200**, and **+2** for the rest. To fold a column or show notes on cards, see [Fold columns](fold-columns.md).
+Cards show up to three [custom field](custom-fields.md) values as badges, such as **Cost 1,200**, then **+2**. To fold a column or show notes on cards, see [Fold columns](fold-columns.md).
 
 ## See a project on a timeline
 

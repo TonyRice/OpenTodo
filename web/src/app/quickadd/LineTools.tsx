@@ -10,13 +10,14 @@ import { FIELD_ICON, fieldOf, type FieldKind, type FieldRow } from './fields'
 import { FIELD_NAME } from './FieldRows'
 import { LineDateButton, type LineDate } from './LineDatePicker'
 
-const LINE_TOOLS: FieldKind[] = ['priority', 'project', 'label']
+const LINE_TOOLS: FieldKind[] = ['priority', 'project', 'section', 'label']
 
-export function LineTools({ chips, date, onEdit }: { chips: readonly Chip[]; date?: LineDate; onEdit: (row: FieldRow) => void }) {
+export function LineTools({ chips, hasSections = false, date, onEdit }: { chips: readonly Chip[]; hasSections?: boolean; date?: LineDate; onEdit: (row: FieldRow) => void }) {
+  const tools = LINE_TOOLS.filter((kind) => kind !== 'section' || hasSections || chips.some((c) => fieldOf(c.kind) === kind))
   return (
     <span className="flex items-center" role="group" aria-label={t('Add details')} data-quick-add-tools>
       {date && <LineDateButton date={date} />}
-      {LINE_TOOLS.map((kind) => {
+      {tools.map((kind) => {
         const chipIndex = chips.findIndex((c) => fieldOf(c.kind) === kind)
         const chip = chipIndex >= 0 ? chips[chipIndex] : undefined
         return (

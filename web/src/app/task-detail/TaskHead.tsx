@@ -43,7 +43,7 @@ export function TaskHead({ m, readOnly, completeLocked = readOnly, projects, siz
       </span>
       {/* The title grows with its text, up to eight lines (issue 859); Enter commits. */}
       <TitleField multiline title={task.title} value={m.title} onChange={m.setTitle} onCommit={m.commitTitle}
-        projects={projects} labels={m.labelList} readOnly={readOnly} fieldRef={m.titleField}
+        projects={projects} labels={m.labelList} projectId={task.project_id ?? undefined} sectionId={task.section_id ?? undefined} allowSection={!task.parent_id} readOnly={readOnly} fieldRef={m.titleField}
         className={`block w-full resize-none overflow-hidden rounded-control bg-transparent font-semibold text-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-focus/30 ${page ? 'text-h1' : 'text-title'} ${done ? 'text-faint line-through' : ''}`}
         ariaLabel={t('Title')} placeholder={t('Untitled')} dataAttrs={{ 'data-task-title': true }} />
       {m.copied && <span role="status" className="text-meta text-muted">{t('Link copied')}</span>}

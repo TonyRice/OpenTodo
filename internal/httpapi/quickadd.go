@@ -42,6 +42,9 @@ type parseRequest struct {
 	URL   string  `json:"url"`
 	Today string  `json:"today"`
 	Now   string  `json:"now"`
+	// ProjectID is the caller's current project, for a bare /Section; unknown
+	// ids are ignored and a non-string value is refused by the decoder.
+	ProjectID *string `json:"project_id"`
 	// DayParts turns the part phrases ("tomorrow morning", OpenSpec change
 	// day-parts D5) on or off; absent, the account's Day parts preference
 	// decides (quick-add-day-parts-default).
@@ -74,11 +77,12 @@ type parseChip struct {
 }
 
 type parseResponse struct {
-	Title     string         `json:"title"`
-	Fields    map[string]any `json:"fields"`
-	Chips     []parseChip    `json:"chips"`
-	Unmatched []string       `json:"unmatched"`
-	Origin    *origin.Origin `json:"origin"`
+	Title             string         `json:"title"`
+	Fields            map[string]any `json:"fields"`
+	Chips             []parseChip    `json:"chips"`
+	Unmatched         []string       `json:"unmatched"`
+	UnmatchedSections []string       `json:"unmatched_sections"`
+	Origin            *origin.Origin `json:"origin"`
 }
 
 var (
@@ -109,10 +113,19 @@ func (s *Server) handleQuickAddParse(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many parse requests, try again in a minute")
 		return
 	}
-	acct, err := s.parseAccount(r.Context(), u.ID, r.Header.Get("Accept-Language"))
+	acct, err := s.parseAccount(r.Context(), u.ID, r.Header.Get("Accept-Language"), hasSectionToken(*in.Line))
 	if err != nil {
 		s.internal(w, err)
 		return
+	}
+	if in.ProjectID != nil {
+		// A known project scopes a bare section; an unknown id is ignored.
+		for _, p := range acct.ctx.Projects {
+			if p.ID == *in.ProjectID {
+				acct.ctx.ProjectID = p.ID
+				break
+			}
+		}
 	}
 	today, now := in.Today, in.Now
 	if today == "" || now == "" {
@@ -140,15 +153,19 @@ func (s *Server) handleQuickAddParse(w http.ResponseWriter, r *http.Request) {
 // week start, projects and labels, the language chips are written in, and the
 // zone `today` and `now` default to.
 type parseAccountData struct {
-	ctx    quickadd.Context
-	labels map[string]string // folded name → id
-	names  map[string]string // project id → name
-	lang   string
-	loc    *time.Location
+	ctx      quickadd.Context
+	labels   map[string]string // folded name → id
+	names    map[string]string // project id → name
+	sections map[string]string // section id → name
+	// sectionsKnown is false when the account has encrypted section names, so a
+	// miss is never invented for a token the server cannot read.
+	sectionsKnown bool
+	lang          string
+	loc           *time.Location
 }
 
-func (s *Server) parseAccount(ctx context.Context, uid, acceptLanguage string) (parseAccountData, error) {
-	a := parseAccountData{labels: map[string]string{}, names: map[string]string{}, loc: time.UTC}
+func (s *Server) parseAccount(ctx context.Context, uid, acceptLanguage string, wantSections bool) (parseAccountData, error) {
+	a := parseAccountData{labels: map[string]string{}, names: map[string]string{}, sections: map[string]string{}, sectionsKnown: wantSections, loc: time.UTC}
 	prefs, err := s.sync.Get(ctx, uid, "user_prefs", "me")
 	if err != nil {
 		return a, err
@@ -204,6 +221,26 @@ func (s *Server) parseAccount(ctx context.Context, uid, acceptLanguage string) (
 			a.labels[strings.ToLower(name)] = idOf(l["id"])
 		}
 	}
+	if wantSections {
+		sections, err := s.sync.List(ctx, uid, "section", false)
+		if err != nil {
+			return a, err
+		}
+		for _, sec := range sections {
+			name, projectID := idOf(sec["name"]), idOf(sec["project_id"])
+			if name == "" || projectID == "" || e2ee.IsCiphertext(name) {
+				if e2ee.IsCiphertext(name) {
+					a.sectionsKnown = false
+				}
+				continue
+			}
+			a.sections[idOf(sec["id"])] = name
+			a.ctx.Sections = append(a.ctx.Sections, quickadd.Section{
+				ID: idOf(sec["id"]), Name: name, ProjectID: projectID,
+				Position: int64(numberOf(sec["position"])), CreatedAt: int64(numberOf(sec["created_at"])),
+			})
+		}
+	}
 	return a, nil
 }
 
@@ -241,6 +278,9 @@ func parseLine(line string, a parseAccountData, today, now string) parseResponse
 	}
 	if r.ProjectID != "" {
 		fields["project_id"] = r.ProjectID
+	}
+	if r.SectionID != "" {
+		fields["section_id"] = r.SectionID
 	}
 	if r.Energy != "" {
 		fields["energy"] = r.Energy
@@ -284,7 +324,7 @@ func parseLine(line string, a parseAccountData, today, now string) parseResponse
 	if len(r.Links) > 0 {
 		fields["links"] = r.Links
 	}
-	return parseResponse{Title: r.Title, Fields: fields, Chips: chipsOf(line, r, marks, a), Unmatched: unmatchedOf(r.Title), Origin: nil}
+	return parseResponse{Title: r.Title, Fields: fields, Chips: chipsOf(line, r, marks, a), Unmatched: unmatchedOf(r.Title), UnmatchedSections: unmatchedSectionsOf(r.Title, a), Origin: nil}
 }
 
 // unmatchedOf lists the #name tokens left in the title: projects the line names
@@ -293,6 +333,35 @@ func unmatchedOf(title string) []string {
 	out := []string{}
 	for w := range strings.FieldsSeq(title) {
 		if len(w) > 1 && w[0] == '#' {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// hasSectionToken reports a word that could start a /Section token, so a line
+// with a URL alone does not load the account's sections.
+func hasSectionToken(line string) bool {
+	for _, w := range strings.Fields(line) {
+		if len(w) > 1 && w[0] == '/' {
+			return true
+		}
+	}
+	return false
+}
+
+// unmatchedSectionsOf lists the /tokens left in the title that name no section,
+// following the path-noise guard so ordinary paths stay silent.
+func unmatchedSectionsOf(title string, a parseAccountData) []string {
+	out := []string{}
+	if !a.sectionsKnown {
+		return out
+	}
+	for _, w := range strings.Fields(title) {
+		if len(w) <= 1 || w[0] != '/' {
+			continue
+		}
+		if _, _, ok := quickadd.SectionMiss(w, a.ctx.Sections, a.ctx.Projects, a.ctx.ProjectID); ok {
 			out = append(out, w)
 		}
 	}
@@ -346,6 +415,11 @@ func chipsOf(line string, r quickadd.Result, marks []quickadd.Mark, a parseAccou
 			c.Text = w.energy[r.Energy]
 		case "project":
 			c.Text = a.names[r.ProjectID]
+		case "section":
+			c.Text = a.sections[r.SectionID]
+			if c.Text == "" {
+				c.Text = strings.TrimPrefix(m.Span.Text, "/")
+			}
 		case "label":
 			if labels >= len(r.Labels) {
 				continue
@@ -371,6 +445,11 @@ func chipsOf(line string, r quickadd.Result, marks []quickadd.Mark, a parseAccou
 	for _, name := range unmatchedOf(r.Title) {
 		if i := strings.Index(line, name); i >= 0 {
 			chips = append(chips, parseChip{Kind: "unmatched", Text: fmt.Sprintf(w.noProject, name), Start: utf16Index(line, i), End: utf16Index(line, i+len(name))})
+		}
+	}
+	for _, name := range unmatchedSectionsOf(r.Title, a) {
+		if i := strings.Index(line, name); i >= 0 {
+			chips = append(chips, parseChip{Kind: "unmatched", Text: fmt.Sprintf(w.noSection, name), Start: utf16Index(line, i), End: utf16Index(line, i+len(name))})
 		}
 	}
 	return chips
@@ -423,19 +502,19 @@ func utf16Index(s string, byteOffset int) int {
 // The energy chips (task-energy) are the web catalog's "Deep energy" lines, the
 // sector chips (time-sectors) its "This week" names.
 type parseWords struct {
-	deadline, evening, someday, noProject, morning, afternoon string
-	energy                                                    map[string]string
+	deadline, evening, someday, noProject, noSection, morning, afternoon string
+	energy                                                               map[string]string
 	// sectors are the time sector names by word (time-sectors D8), as the web catalog has them.
 	sectors map[string]string
 }
 
 var parseWordTable = map[string]parseWords{
-	"en": {"Deadline", "This evening", "Someday", "No project named %s", "Morning", "Afternoon", map[string]string{"deep": "Deep energy", "medium": "Medium energy", "low": "Low energy"}, map[string]string{"this-week": "This week", "next-week": "Next week", "this-month": "This month", "next-month": "Next month", "this-quarter": "This quarter", "next-quarter": "Next quarter"}},
-	"de": {"Frist", "Heute Abend", "Irgendwann", "Kein Projekt heißt %s", "Vormittag", "Nachmittag", map[string]string{"deep": "Energie: tief", "medium": "Energie: mittel", "low": "Energie: niedrig"}, map[string]string{"this-week": "Diese Woche", "next-week": "Nächste Woche", "this-month": "Diesen Monat", "next-month": "Nächsten Monat", "this-quarter": "Dieses Quartal", "next-quarter": "Nächstes Quartal"}},
-	"fr": {"Échéance", "Ce soir", "Un jour", "Aucun projet ne s’appelle %s", "Matin", "Après-midi", map[string]string{"deep": "Énergie profonde", "medium": "Énergie moyenne", "low": "Énergie faible"}, map[string]string{"this-week": "Cette semaine", "next-week": "Semaine prochaine", "this-month": "Ce mois-ci", "next-month": "Mois prochain", "this-quarter": "Ce trimestre", "next-quarter": "Trimestre prochain"}},
-	"es": {"Fecha límite", "Esta tarde", "Algún día", "Ningún proyecto se llama %s", "Mañana", "Tarde", map[string]string{"deep": "Energía profunda", "medium": "Energía media", "low": "Energía baja"}, map[string]string{"this-week": "Esta semana", "next-week": "La próxima semana", "this-month": "Este mes", "next-month": "El próximo mes", "this-quarter": "Este trimestre", "next-quarter": "El próximo trimestre"}},
-	"it": {"Scadenza", "Stasera", "Un giorno", "Nessun progetto si chiama %s", "Mattina", "Pomeriggio", map[string]string{"deep": "Energia profonda", "medium": "Energia media", "low": "Energia bassa"}, map[string]string{"this-week": "Questa settimana", "next-week": "Prossima settimana", "this-month": "Questo mese", "next-month": "Prossimo mese", "this-quarter": "Questo trimestre", "next-quarter": "Prossimo trimestre"}},
-	"pt": {"Prazo", "Esta noite", "Um dia", "Nenhum projeto se chama %s", "Manhã", "Tarde", map[string]string{"deep": "Energia profunda", "medium": "Energia média", "low": "Energia baixa"}, map[string]string{"this-week": "Esta semana", "next-week": "Próxima semana", "this-month": "Este mês", "next-month": "Próximo mês", "this-quarter": "Este trimestre", "next-quarter": "Próximo trimestre"}},
+	"en": {"Deadline", "This evening", "Someday", "No project named %s", "No section named %s", "Morning", "Afternoon", map[string]string{"deep": "Deep energy", "medium": "Medium energy", "low": "Low energy"}, map[string]string{"this-week": "This week", "next-week": "Next week", "this-month": "This month", "next-month": "Next month", "this-quarter": "This quarter", "next-quarter": "Next quarter"}},
+	"de": {"Frist", "Heute Abend", "Irgendwann", "Kein Projekt heißt %s", "Kein Abschnitt heißt %s", "Vormittag", "Nachmittag", map[string]string{"deep": "Energie: tief", "medium": "Energie: mittel", "low": "Energie: niedrig"}, map[string]string{"this-week": "Diese Woche", "next-week": "Nächste Woche", "this-month": "Diesen Monat", "next-month": "Nächsten Monat", "this-quarter": "Dieses Quartal", "next-quarter": "Nächstes Quartal"}},
+	"fr": {"Échéance", "Ce soir", "Un jour", "Aucun projet ne s’appelle %s", "Aucune section ne s’appelle %s", "Matin", "Après-midi", map[string]string{"deep": "Énergie profonde", "medium": "Énergie moyenne", "low": "Énergie faible"}, map[string]string{"this-week": "Cette semaine", "next-week": "Semaine prochaine", "this-month": "Ce mois-ci", "next-month": "Mois prochain", "this-quarter": "Ce trimestre", "next-quarter": "Trimestre prochain"}},
+	"es": {"Fecha límite", "Esta tarde", "Algún día", "Ningún proyecto se llama %s", "Ninguna sección se llama %s", "Mañana", "Tarde", map[string]string{"deep": "Energía profunda", "medium": "Energía media", "low": "Energía baja"}, map[string]string{"this-week": "Esta semana", "next-week": "La próxima semana", "this-month": "Este mes", "next-month": "El próximo mes", "this-quarter": "Este trimestre", "next-quarter": "El próximo trimestre"}},
+	"it": {"Scadenza", "Stasera", "Un giorno", "Nessun progetto si chiama %s", "Nessuna sezione si chiama %s", "Mattina", "Pomeriggio", map[string]string{"deep": "Energia profonda", "medium": "Energia media", "low": "Energia bassa"}, map[string]string{"this-week": "Questa settimana", "next-week": "Prossima settimana", "this-month": "Questo mese", "next-month": "Prossimo mese", "this-quarter": "Questo trimestre", "next-quarter": "Prossimo trimestre"}},
+	"pt": {"Prazo", "Esta noite", "Um dia", "Nenhum projeto se chama %s", "Nenhuma seção se chama %s", "Manhã", "Tarde", map[string]string{"deep": "Energia profunda", "medium": "Energia média", "low": "Energia baixa"}, map[string]string{"this-week": "Esta semana", "next-week": "Próxima semana", "this-month": "Este mês", "next-month": "Próximo mês", "this-quarter": "Este trimestre", "next-quarter": "Próximo trimestre"}},
 }
 
 func parseWordsFor(lang string) parseWords {

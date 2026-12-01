@@ -79,7 +79,7 @@ export function BarFooter({ ask: withAsk }: { ask: boolean }) {
  * Add mode: the quick-add palette (field rows, the title and the keys). Enter adds and
  * keeps the field, empty and focused; Shift+Enter adds and opens the task.
  */
-export function AddPanel({ onAdd, onAddMany, onAddAndOpen, initial, escape, win }: {
+export function AddPanel({ onAdd, onAddMany, onAddAndOpen, initial, escape, win, projectId }: {
   onAdd: (input: QuickAddInput) => Promise<unknown>
   /** A pasted list confirmed as one task per line (paste-to-tasks). */
   onAddMany?: (inputs: QuickAddInput[]) => Promise<unknown>
@@ -88,6 +88,8 @@ export function AddPanel({ onAdd, onAddMany, onAddAndOpen, initial, escape, win 
   escape: { label: string; run: () => void }
   /** Opened by "Log a win" (today-closed-list D6): the "Log as done" switch, on, and what it does. */
   win?: { onLog: (input: QuickAddInput, open: boolean) => Promise<unknown> }
+  /** The current project, for a bare `/Section` (the command bar opened from a project). */
+  projectId?: string
 }) {
   const projects = useProjects()
   const labels = useLabels()
@@ -103,7 +105,7 @@ export function AddPanel({ onAdd, onAddMany, onAddAndOpen, initial, escape, win 
   return (
     <div data-bar-add data-log-done={logging ? '' : undefined}>
       <QuickAdd layout="palette" autoFocus hideHint initialValue={initial} placeholder={logging ? t('What did you get done?') : t('Add a task…')} label={logging ? t('Log a win') : t('Add a task')}
-        projects={writable} labels={labels} logDone={!!logging}
+        projects={writable} labels={labels} projectId={projectId} logDone={!!logging}
         onAdd={async (input) => { await (logging ? logging.onLog(input, false) : onAdd(input)) }}
         onAddMany={!logging && onAddMany ? (async (inputs) => { await onAddMany(inputs) }) : undefined}
         onAddAndOpen={async (input) => { await (logging ? logging.onLog(input, true) : onAddAndOpen(input)) }} escape={escape} />

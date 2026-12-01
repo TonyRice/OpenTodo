@@ -8,10 +8,16 @@ const chip = (kind: Chip['kind'], value: unknown, spans: [number, number, string
   ({ kind, value, key, spans: spans.map(([start, end, text]) => ({ start, end, text })) }) as unknown as Chip
 
 describe('fieldRows', () => {
-  it('lists the five base fields once each when the line sets nothing', () => {
+  it('lists the base fields once each, with Section only when the project has sections', () => {
     expect(fieldRows([]).map((r) => [r.kind, !!r.chip])).toEqual([
       ['when', false], ['project', false], ['label', false], ['priority', false], ['estimate', false],
     ])
+    expect(fieldRows([], true).map((r) => r.kind)).toEqual(['when', 'project', 'section', 'label', 'priority', 'estimate'])
+  })
+
+  it('shows Section for a section chip even when the project has none', () => {
+    const rows = fieldRows([chip('section', 's1', [[0, 8, '/Backlog']])])
+    expect(rows.map((r) => r.kind)).toEqual(['when', 'project', 'section', 'label', 'priority', 'estimate'])
   })
 
   it('fills set fields, one row per label, and adds the set extras after the base fields', () => {
@@ -46,6 +52,7 @@ describe('startToken', () => {
     expect(startToken('Buy primer', 'project')).toEqual({ value: 'Buy primer #', caret: 12 })
     expect(startToken('Buy primer  ', 'label')).toEqual({ value: 'Buy primer @', caret: 12 })
     expect(startToken('Pay rent', 'priority').value).toBe('Pay rent p')
+    expect(startToken('File the receipts', 'section')).toEqual({ value: 'File the receipts /', caret: 19 })
     // A bare token already at the end is reused, never doubled (`# #`); a different one is not.
     expect(startToken('Buy primer #', 'project')).toEqual({ value: 'Buy primer #', caret: 12 })
     expect(startToken('#', 'project')).toEqual({ value: '#', caret: 1 })

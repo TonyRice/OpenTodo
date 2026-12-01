@@ -25,6 +25,7 @@ const field = () => q<HTMLTextAreaElement>('textarea[aria-label="Add a task"]')!
 const tool = (kind: string) => q<HTMLButtonElement>(`[data-quick-add-tool="${kind}"]`)!
 const projects = [{ id: 'p-home', name: 'Home' }, { id: 'p-work', name: 'Work' }]
 const labels = [{ id: 'l-errands', name: 'errands' }]
+const sections = [{ id: 's-home-backlog', name: 'Backlog', project_id: 'p-home' }]
 
 async function pick(suggestion: string) {
   await waitFor(() => !!q(`[data-suggestion="${suggestion}"]`), `the suggestion ${suggestion}`)
@@ -118,11 +119,11 @@ describe('field buttons in quick add in a list', () => {
   })
 
   it('keyboard: the buttons follow the field in the tab order, are named by their field, and return the focus to it', async () => {
-    const r = await render(<QuickAdd layout="line" placeholder="Add a task" projects={projects} labels={labels} onAdd={vi.fn()} />)
+    const r = await render(<QuickAdd layout="line" placeholder="Add a task" projects={projects} labels={labels} sections={sections} projectId="p-home" onAdd={vi.fn()} />)
     const group = q('[data-quick-add-tools]')!
     expect(group.getAttribute('role')).toBe('group')
     const names = [...group.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))
-    expect(names).toEqual(['Pick a date', 'Priority', 'Project', 'Label'])
+    expect(names).toEqual(['Pick a date', 'Priority', 'Project', 'Section', 'Label'])
     for (const b of group.querySelectorAll('button')) expect(b.tabIndex).toBe(0)
     // The buttons come after the field in document (tab) order.
     expect(field().compareDocumentPosition(tool('priority')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -132,6 +133,48 @@ describe('field buttons in quick add in a list', () => {
     await click(tool('label'))
     await waitFor(() => field().value === 'Plan trip @', 'the label token started')
     await waitFor(() => document.activeElement === field(), 'the field focused')
+    await r.unmount()
+  })
+
+  it('Section starts `/`, opens the sections and saves the task in it', async () => {
+    const onAdd = vi.fn()
+    const r = await render(<QuickAdd layout="line" placeholder="Add a task" projects={projects} labels={labels} sections={sections} projectId="p-home" onAdd={onAdd} />)
+    await type(field(), 'File the receipts')
+    await click(tool('section'))
+    await waitFor(() => field().value === 'File the receipts /', 'the / token started')
+    await waitFor(() => q('[data-token-suggestions]')?.getAttribute('data-token-suggestions') === 'section', 'the sections')
+    await pick('s-home-backlog')
+    await waitFor(() => field().value.trim() === 'File the receipts /Backlog', 'the section written')
+    await waitFor(() => tool('section').hasAttribute('data-set'), 'the button set')
+    await submit()
+    await waitFor(() => onAdd.mock.calls.length > 0, 'added')
+    expect(onAdd.mock.calls[0][0]).toMatchObject({ title: 'File the receipts', project_id: 'p-home', section_id: 's-home-backlog' })
+    await r.unmount()
+  })
+
+  it('a set section: its button selects the token that set it', async () => {
+    const r = await render(<QuickAdd layout="line" placeholder="Add a task" projects={projects} labels={labels} sections={sections} projectId="p-home" onAdd={vi.fn()} />)
+    await type(field(), 'File the receipts /Backlog')
+    await waitFor(() => tool('section').hasAttribute('data-set'), 'the button set')
+    await click(tool('section'))
+    await waitFor(() => field().selectionStart === 18 && field().selectionEnd === 26, '/Backlog selected')
+    await r.unmount()
+  })
+
+  it('a bare `/` at the end is reused: Section does not write `/ /`', async () => {
+    const r = await render(<QuickAdd layout="line" placeholder="Add a task" projects={projects} labels={labels} sections={sections} projectId="p-home" onAdd={vi.fn()} />)
+    await type(field(), 'File the receipts /')
+    await click(tool('section'))
+    await waitFor(() => q('[data-token-suggestions]')?.getAttribute('data-token-suggestions') === 'section', 'the sections')
+    expect(field().value).toBe('File the receipts /')
+    await r.unmount()
+  })
+
+  it('hides the Section button when the project has no sections and the line sets none', async () => {
+    const r = await render(<QuickAdd layout="line" placeholder="Add a task" projects={projects} labels={labels} projectId="p-work" onAdd={vi.fn()} />)
+    expect(tool('section')).toBeNull()
+    await type(field(), 'File the receipts')
+    expect(tool('section')).toBeNull()
     await r.unmount()
   })
 

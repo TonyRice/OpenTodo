@@ -2,7 +2,7 @@
 // only on the line, the reference date and time, the languages, the project list and
 // the dismissed spans. No network, no clock reads, no randomness.
 import type { Due, Priority } from '../types'
-import { matchDuration, matchEnergy, matchLabel, matchPriority, matchProject, matchSpent, projectMiss, type ProjectRef } from './attributes'
+import { matchDuration, matchEnergy, matchLabel, matchPriority, matchProject, matchSection, matchSpent, projectMiss, sectionMiss, type ProjectRef, type SectionRef } from './attributes'
 import { compatibleRule, firstOccurrence } from '../recurrence'
 import { matchByTimeAt, matchDateAt, matchDeadlineAt, matchTimeAt, ordinalOutOfRangeAt, partWordAt, sectorPhraseAt, wordsAt, type DateContext, type DateMatch, type TimeMatch } from './dates'
 import { resolvePhrase, type SectorWord } from '../sectors'
@@ -12,7 +12,7 @@ import { findLinks, keptLinks, type LinkHit } from './links'
 import { stripSpans, tokenize, type Span, type Token } from './tokenize'
 import { vocabulariesFor, type DayMonthOrder } from './vocab'
 
-export type AttributeKind = 'due' | 'deadline' | 'someday' | 'sector' | 'evening' | 'daypart' | 'project' | 'label' | 'priority' | 'estimate' | 'spent' | 'recurrence' | 'reminder' | 'energy' | 'link'
+export type AttributeKind = 'due' | 'deadline' | 'someday' | 'sector' | 'evening' | 'daypart' | 'project' | 'section' | 'label' | 'priority' | 'estimate' | 'spent' | 'recurrence' | 'reminder' | 'energy' | 'link'
 
 /** One recognised attribute; drives a preview chip. `spans` are removed from the title. */
 export interface Chip {
@@ -20,7 +20,7 @@ export interface Chip {
   /** Stable within one parse: kind plus the first span start. */
   key: string
   spans: Span[]
-  /** Resolved value: Due, deadline date, project id, label name, priority, minutes, true (evening), the part (daypart), the canonical rule, a reminder, the energy or the URL (link). */
+  /** Resolved value: Due, deadline date, project id, section id, label name, priority, minutes, true (evening), the part (daypart), the canonical rule, a reminder, the energy or the URL (link). */
   value: Due | string | number | boolean | ReminderPhrase
 }
 
@@ -32,6 +32,10 @@ export interface ParseContext {
   /** Preferred languages (BCP 47 tags); filtered to bundled ones, English appended. */
   languages: readonly string[]
   projects: readonly ProjectRef[]
+  /** The sections the field offers, or absent when the caller has no section data (then `/` stays text). */
+  sections?: readonly SectionRef[]
+  /** The project the field is in (a project view, a section row, or the task being edited). */
+  projectId?: string
   /** Spans the user rejected; skipped while the line still has the same text there. */
   dismissed?: readonly Span[]
   /** Numeric date order; defaults to the first active language's order. */
@@ -62,6 +66,7 @@ export interface ParseResult {
   /** Morning or Afternoon from a part phrase (day-parts D5), only with `dayParts`; null otherwise. */
   dayPart: 'morning' | 'afternoon' | null
   projectId: string | null
+  sectionId: string | null
   labels: string[]
   priority: Priority | null
   /** Deep, Medium or Low from a `~` token (task-energy D4), only with `energy`; the last one wins. */
@@ -81,8 +86,10 @@ export interface ParseResult {
   unmatched: Unmatched[]
 }
 
-/** A `#token` that resolved to no project (smart-title-tokens D4). */
-export type Unmatched = { span: Span; reason: 'none' } | { span: Span; reason: 'ambiguous'; count: number }
+/** A `#token` or `/token` that resolved to no project or section (smart-title-tokens D4). */
+export type Unmatched =
+  | { kind: 'project' | 'section'; span: Span; reason: 'none' }
+  | { kind: 'project' | 'section'; span: Span; reason: 'ambiguous'; count: number }
 
 function spanOf(line: string, tokens: readonly Token[], from: number, to: number): Span {
   const start = tokens[from].start
@@ -99,6 +106,54 @@ function overlaps(a: Span, list: readonly Span[]): boolean {
   return list.some((b) => a.start < b.end && b.start < a.end)
 }
 
+type IdHit = { id: string; span: Span }
+type BareSection = { token: Token; span: Span }
+
+/** A `#name` token that resolves to a project; a miss is recorded for the preview. */
+function projectTokenAt(tok: Token, one: Span, projects: readonly ProjectRef[], unmatched: Unmatched[]): IdHit | null {
+  if (!tok.text.startsWith('#')) return null
+  const p = matchProject(tok.text, projects)
+  if (p) return { id: p.id, span: one }
+  // A #token that names no project stays in the title; the preview says why (smart-title-tokens D4).
+  const miss = projectMiss(tok.text, projects)
+  if (miss) unmatched.push({ kind: 'project', span: one, ...miss })
+  return null
+}
+
+/**
+ * A `/token` section candidate. A qualified token fixes its project immediately; a
+ * bare one waits until the whole line is read so a project token anywhere can scope it.
+ */
+function sectionTokenAt(
+  tok: Token, one: Span, ctx: ParseContext, project: IdHit | null, section: IdHit | null, unmatched: Unmatched[],
+): { project?: IdHit; section?: IdHit; bare?: BareSection } | null {
+  if (!ctx.sections || tok.text.length <= 1 || !tok.text.startsWith('/')) return null
+  const parts = tok.text.slice(1).split('/')
+  if (parts.length === 1) return { bare: { token: tok, span: one } }
+  const target = matchProject(`#${parts.slice(0, -1).join('/')}`, ctx.projects)
+  if (!target || (project && project.id !== target.id) || section) return {}
+  const hit = matchSection(tok.text, ctx.sections, ctx.projects)
+  if (hit) return { section: { id: hit.id, span: one }, ...(project ? {} : { project: { id: hit.project_id, span: one } }) }
+  const miss = sectionMiss(tok.text, ctx.sections, ctx.projects)
+  if (miss) unmatched.push({ kind: 'section', span: one, ...miss })
+  return {}
+}
+
+/** Bare sections resolve once the whole line is read: in the line's project, else the field's, else the one live section. */
+function resolveBareSections(
+  bareSections: readonly BareSection[], ctx: ParseContext, project: IdHit | null, section: IdHit | null, unmatched: Unmatched[],
+): { project: IdHit | null; section: IdHit | null } {
+  if (section || !bareSections.length) return { project, section }
+  const scope = project?.id ?? ctx.projectId
+  for (const cand of bareSections) {
+    const hit = matchSection(cand.token.text, ctx.sections ?? [], ctx.projects, scope)
+    if (hit) return { section: { id: hit.id, span: cand.span }, project: project ?? { id: hit.project_id, span: cand.span } }
+    const miss = sectionMiss(cand.token.text, ctx.sections ?? [], ctx.projects, scope)
+    if (miss) unmatched.push({ kind: 'section', span: cand.span, ...miss })
+  }
+  return { project, section }
+}
+
 /** A time sector phrase read on a line: the sector it means on the line's day, its span and its length in tokens. */
 type SectorHit = { value: string; span: Span; n: number }
 
@@ -108,6 +163,36 @@ function sectorAt(line: string, tokens: readonly Token[], i: number, ctx: ParseC
   const span = sp ? spanOf(line, tokens, i, i + sp.n) : null
   if (!sp || !span || overlaps(span, dismissed)) return null
   return { value: resolvePhrase(sp.word, ctx.today, ctx.weekStart ?? 1)!, span, n: sp.n }
+}
+
+/** A label (`@name`) or, with energy levels on, an energy token; both leave the title. */
+function labelOrEnergyAt(
+  tok: Token, one: Span, energyOn: boolean,
+  labels: { value: string; span: Span }[], energies: { value: 'deep' | 'medium' | 'low'; span: Span }[],
+): boolean {
+  const label = matchLabel(tok.text)
+  if (label !== null) {
+    labels.push({ value: label, span: one })
+    return true
+  }
+  const energy = energyOn ? matchEnergy(tok.text) : null
+  if (!energy) return false
+  energies.push({ value: energy, span: one })
+  return true
+}
+
+/** A priority, or a duration estimate (with an optional `spent/estimate` part). */
+function numberTokenAt(tok: Token, bareHourIsTime: boolean, needPriority: boolean, needEstimate: boolean):
+{ priority?: Priority; estimate?: number; spent?: number } | null {
+  if (needPriority) {
+    const p = matchPriority(tok.text)
+    if (p) return { priority: p }
+  }
+  if (!needEstimate) return null
+  const s = matchSpent(tok.text)
+  if (s) return { estimate: s.estimate, spent: s.spent }
+  const m = matchDuration(tok.text, { bareHourIsTime })
+  return m === null ? null : { estimate: m }
 }
 
 /**
@@ -145,6 +230,9 @@ export function parse(line: string, ctx: ParseContext): ParseResult {
   let date: { value: string; span: Span; bare?: true } | null = null
   let time: { value: string; date?: string; span: Span } | null = null
   let project: { id: string; span: Span } | null = null
+  let section: { id: string; span: Span } | null = null
+  /** Bare `/Section` candidates, resolved after the line so a project token anywhere can scope them. */
+  const bareSections: { token: Token; span: Span }[] = []
   let priority: { value: Priority; span: Span } | null = null
   let estimate: { value: number; span: Span } | null = null
   let spent: number | null = null
@@ -183,51 +271,35 @@ export function parse(line: string, ctx: ParseContext): ParseResult {
 
     // Attribute tokens are single tokens and language independent.
     if (free) {
-      if (!project && tok.text.startsWith('#')) {
-        const p = matchProject(tok.text, ctx.projects)
-        if (p) {
-          project = { id: p.id, span: one }
+      if (!project) {
+        const hit = projectTokenAt(tok, one, ctx.projects, unmatched)
+        if (hit) {
+          project = hit
           i++
           continue
         }
-        // A #token that names no project stays in the title; the preview says why (smart-title-tokens D4).
-        const miss = projectMiss(tok.text, ctx.projects)
-        if (miss) unmatched.push({ span: one, ...miss })
       }
-      const label = matchLabel(tok.text)
-      if (label !== null) {
-        labels.push({ value: label, span: one })
+      // A /token is a section candidate; without section data it stays text, as for a caller
+      // that cannot see sections.
+      const sec = sectionTokenAt(tok, one, ctx, project, section, unmatched)
+      if (sec) {
+        if (sec.bare) bareSections.push(sec.bare)
+        if (sec.section) section = sec.section
+        if (sec.project && !project) project = sec.project
         i++
         continue
       }
-      const energy = ctx.energy ? matchEnergy(tok.text) : null
-      if (energy) {
-        energies.push({ value: energy, span: one })
+      if (labelOrEnergyAt(tok, one, !!ctx.energy, labels, energies)) {
         i++
         continue
       }
-      if (!priority) {
-        const p = matchPriority(tok.text)
-        if (p) {
-          priority = { value: p, span: one }
-          i++
-          continue
-        }
-      }
-      if (!estimate) {
-        const s = matchSpent(tok.text)
-        if (s) {
-          estimate = { value: s.estimate, span: one }
-          spent = s.spent
-          i++
-          continue
-        }
-        const m = matchDuration(tok.text, { bareHourIsTime })
-        if (m !== null) {
-          estimate = { value: m, span: one }
-          i++
-          continue
-        }
+      const num = numberTokenAt(tok, bareHourIsTime, !priority, !estimate)
+      if (num) {
+        if (num.priority) priority = { value: num.priority, span: one }
+        if (num.estimate !== undefined) estimate = { value: num.estimate, span: one }
+        if (num.spent !== undefined) spent = num.spent
+        i++
+        continue
       }
     }
 
@@ -326,6 +398,11 @@ export function parse(line: string, ctx: ParseContext): ParseResult {
       }
     }
   }
+  // Bare sections resolve once the whole line is read: in the line's project, else the field's,
+  // else the one live section in the account. A project token anywhere on the line therefore
+  // scopes an earlier bare section, and a project is never guessed across scopes.
+  ;({ project, section } = resolveBareSections(bareSections, ctx, project, section, unmatched))
+
   // A sector phrase, like a someday phrase, counts only if the line ends up without a date (time-sectors D8).
   const sectored = !!sector && !date && !time && !recurrence, parked = !!someday && !sectored && !date && !time && !deadline && !recurrence
 
@@ -343,6 +420,8 @@ export function parse(line: string, ctx: ParseContext): ParseResult {
   if (parked && someday) chip('someday', [someday], 'someday')
   if (sectored && sector) chip('sector', [sector.span], sector.value)
   if (deadline) chip('deadline', [deadline.span], deadline.value)
+  // The section chip comes before the project one so a shared token tints as a section.
+  if (section) chip('section', [section.span], section.id)
   if (project) chip('project', [project.span], project.id)
   for (const l of labels) chip('label', [l.span], l.value)
   if (priority) chip('priority', [priority.span], priority.value)
@@ -363,6 +442,7 @@ export function parse(line: string, ctx: ParseContext): ParseResult {
     evening: !!evening,
     dayPart: dayPart?.value ?? null,
     projectId: project?.id ?? null,
+    sectionId: section?.id ?? null,
     labels: labels.map((l) => l.value),
     priority: priority?.value ?? null,
     energy: energies.length ? energies[energies.length - 1].value : null,

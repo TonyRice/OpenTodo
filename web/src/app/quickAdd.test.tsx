@@ -5,10 +5,15 @@
 import 'fake-indexeddb/auto'
 import { act } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { db } from '../lib/db'
 import { flush, key, render, type, waitFor } from '../ui/test-utils'
 import { pastedInputs, QuickAdd } from './QuickAdd'
 
-beforeEach(() => localStorage.clear())
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  localStorage.clear()
+})
 
 describe('no help under the field', () => {
   it('renders no help link before, during or after adds, and writes nothing to the device', async () => {
@@ -97,6 +102,65 @@ describe('# and @ suggestions', () => {
     await typeAtEnd(input, 'Focus @d')
     expect(options()[0]).toContain('deep-work')
     expect(options().at(-1)).toContain('Create label “d”')
+    await r.unmount()
+  })
+
+  it('/Back lists sections, the current project first, and inserts a token that resolves', async () => {
+    await db.sections.put({ id: 's-home-backlog', name: 'Backlog', project_id: 'p-home', position: 1, created_at: 1, deleted_at: null } as never)
+    await db.sections.put({ id: 's-homework-backlog', name: 'Backlog', project_id: 'p-homework', position: 1, created_at: 1, deleted_at: null } as never)
+    const added: Record<string, unknown>[] = []
+    const r = await render(<QuickAdd placeholder="Add a task" projects={projects} projectId="p-home" onAdd={async (i) => { added.push(i as never) }} />)
+    const input = r.container.querySelector('textarea')!
+    await typeAtEnd(input, 'File /Back')
+    await waitFor(() => options().some((o) => o.includes('Backlog')), 'the sections')
+    expect(options()[0]).toContain('Backlog')
+    await key(input, 'Enter')
+    await waitFor(() => !!r.container.querySelector('[data-chip="section"]'), 'the section chip')
+    expect(input.value).toBe('File /Backlog ')
+    expect(r.container.querySelector('[data-chip="section"]')!.textContent).toContain('Backlog')
+    expect(r.container.querySelector('[data-chip="project"]')!.textContent).toContain('Home')
+    await act(async () => { r.container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    await waitFor(() => added.length === 1, 'the add')
+    expect(added[0]).toMatchObject({ title: 'File', project_id: 'p-home', section_id: 's-home-backlog' })
+    await r.unmount()
+  })
+
+  it('/Homework/Back filters one project and inserts its path', async () => {
+    await db.sections.put({ id: 's-home-backlog', name: 'Backlog', project_id: 'p-home', position: 1, created_at: 1, deleted_at: null } as never)
+    await db.sections.put({ id: 's-homework-backlog', name: 'Backlog', project_id: 'p-homework', position: 1, created_at: 1, deleted_at: null } as never)
+    const added: Record<string, unknown>[] = []
+    const r = await render(<QuickAdd placeholder="Add a task" projects={projects} onAdd={async (i) => { added.push(i as never) }} />)
+    const input = r.container.querySelector('textarea')!
+    await typeAtEnd(input, 'File /Homework/Back')
+    await waitFor(() => options()[0]?.includes('Backlog') === true, 'the Homework section')
+    await key(input, 'Enter')
+    await waitFor(() => !!r.container.querySelector('[data-chip="section"]'), 'the section chip')
+    expect(input.value).toBe('File /Homework/Backlog ')
+    await act(async () => { r.container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+    await waitFor(() => added.length === 1, 'the add')
+    expect(added[0]).toMatchObject({ project_id: 'p-homework', section_id: 's-homework-backlog' })
+    await r.unmount()
+  })
+
+  it('offers Create section in a project and creates it through the op log', async () => {
+    const r = await render(<QuickAdd placeholder="Add a task" projects={projects} projectId="p-home" onAdd={() => {}} />)
+    const input = r.container.querySelector('textarea')!
+    await typeAtEnd(input, 'File /Garden')
+    await waitFor(() => options().some((o) => o.includes('Create section “Garden”')), 'the create entry')
+    const create = [...document.querySelectorAll('[role="listbox"] [role="option"]')].find((o) => o.textContent?.includes('Create section'))!
+    await act(async () => { create.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    await waitFor(async () => (await db.sections.where('project_id').equals('p-home').toArray()).some((s) => s.name === 'Garden'), 'the section')
+    await waitFor(() => input.value === 'File /Garden ', 'the inserted token')
+    await waitFor(() => !!r.container.querySelector('[data-chip="section"]'), 'the section chip')
+    await r.unmount()
+  })
+
+  it('offers no Create section in the Inbox', async () => {
+    const r = await render(<QuickAdd placeholder="Add a task" projects={projects} onAdd={() => {}} />)
+    const input = r.container.querySelector('textarea')!
+    await typeAtEnd(input, 'File /Garden')
+    await flush()
+    expect(options().some((o) => o.includes('Create section'))).toBe(false)
     await r.unmount()
   })
 

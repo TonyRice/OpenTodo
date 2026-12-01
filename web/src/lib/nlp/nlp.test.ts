@@ -581,7 +581,7 @@ describe('parse: energy (task-energy D4)', () => {
 describe('parse: precedence and passthrough', () => {
   it('no match passes the line through, whitespace collapsed', () => {
     const r = parse('  Buy   oat milk  ', ctx())
-    expect(r).toEqual({ title: 'Buy oat milk', due: null, deadline: null, start: null, sector: null, evening: false, dayPart: null, projectId: null, labels: [], priority: null, energy: null, estimateMinutes: null, spentMinutes: null, recurrence: null, reminders: [], links: [], chips: [], unmatched: [] })
+    expect(r).toEqual({ title: 'Buy oat milk', due: null, deadline: null, start: null, sector: null, evening: false, dayPart: null, projectId: null, sectionId: null, labels: [], priority: null, energy: null, estimateMinutes: null, spentMinutes: null, recurrence: null, reminders: [], links: [], chips: [], unmatched: [] })
   })
 
   it('first match of each attribute wins; later ones stay in the title', () => {
@@ -827,7 +827,7 @@ describe('project paths and unmatched tokens', () => {
   })
 
   it('explains a #token that names no project, or several', () => {
-    expect(at('Rake leaves #gardn').unmatched).toEqual([{ span: { start: 12, end: 18, text: '#gardn' }, reason: 'none' }])
+    expect(at('Rake leaves #gardn').unmatched).toEqual([{ kind: 'project', span: { start: 12, end: 18, text: '#gardn' }, reason: 'none' }])
     expect(at('Fix sink #hom').unmatched).toEqual([expect.objectContaining({ reason: 'ambiguous', count: 3 })])
     expect(at('Fix sink #home').unmatched).toEqual([])
   })

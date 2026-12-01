@@ -5,11 +5,11 @@
 // space lists the four priority levels (priority-names D4): the names teach the
 // tokens, and only the numeric token is ever inserted or parsed. A whole `p1` is
 // already a chip, so Enter saves the task instead of picking a suggestion.
-import { foldName, matchProject, type ProjectRef } from './attributes'
+import { foldName, matchProject, matchSection, type ProjectRef, type SectionRef } from './attributes'
 import { findLabel, type LabelRef } from './quickadd'
 
 /** The `#`, `@`, `~` or `p` token the caret is in, with the text typed after the symbol. */
-export interface TokenAtCaret { kind: 'project' | 'label' | 'energy' | 'priority'; start: number; end: number; query: string }
+export interface TokenAtCaret { kind: 'project' | 'section' | 'label' | 'energy' | 'priority'; start: number; end: number; query: string }
 
 /**
  * The token at the caret, or null (no symbol at the word's start, or inside double
@@ -23,11 +23,11 @@ export function tokenAtCaret(value: string, caret: number, opts: { energy?: bool
   let end = caret
   while (end < value.length && !/\s/.test(value[end])) end++
   const priority = start > 0 && /^p$/i.test(value.slice(start, end))
-  if (sym !== '#' && sym !== '@' && !(sym === '~' && opts.energy) && !priority) return null
+  if (sym !== '#' && sym !== '@' && sym !== '/' && !(sym === '~' && opts.energy) && !priority) return null
   // An odd number of quotes before the token: it is quoted text.
   if ((value.slice(0, start).match(/"/g)?.length ?? 0) % 2 === 1) return null
   if (priority) return { kind: 'priority', start, end, query: value.slice(start + 1, caret) }
-  return { kind: sym === '#' ? 'project' : sym === '@' ? 'label' : 'energy', start, end, query: value.slice(start + 1, caret) }
+  return { kind: sym === '#' ? 'project' : sym === '@' ? 'label' : sym === '/' ? 'section' : 'energy', start, end, query: value.slice(start + 1, caret) }
 }
 
 /** The energy levels a `~` query starts (task-energy D4), in menu order; none for anything else (`~6`). */
@@ -88,6 +88,69 @@ export function projectSuggestions(query: string, projects: readonly ProjectRef[
     .map(({ p, path }) => ({ project: p, path: path.map((a) => a.name), token: projectToken(p, projects) }))
 }
 
+/** A section to suggest: its full project path and the token picking it inserts. */
+export interface SectionSuggestion { section: SectionRef; path: string[]; token: string }
+
+/** The project part and section part of a `/Project/Section` query. */
+function sectionQuery(query: string): { projectPart: string; namePart: string } {
+  const cut = query.lastIndexOf('/')
+  return cut < 0 ? { projectPart: '', namePart: query } : { projectPart: query.slice(0, cut), namePart: query.slice(cut + 1) }
+}
+
+/** The project's path including itself, from the root; [] when its project is unknown. */
+function sectionPath(section: SectionRef, projects: readonly ProjectRef[]): ProjectRef[] {
+  const live = projects.filter((p) => !p.archived && !p.deleted_at)
+  const byId = new Map(live.map((p) => [p.id, p]))
+  const project = byId.get(section.project_id)
+  return project ? [...pathOf(project, byId), project] : []
+}
+
+/**
+ * A token that resolves to exactly this section: `/Name` when it resolves in the
+ * current/qualified project or is unique, otherwise `/ProjectPath/Name`.
+ */
+export function sectionToken(section: SectionRef, sections: readonly SectionRef[], projects: readonly ProjectRef[], currentProjectId?: string): string {
+  const name = section.name.trim()
+  if (!name || name.includes('/')) return ''
+  const plain = `/${name.replace(/\s+/g, '')}`
+  if (matchSection(plain, sections, projects, currentProjectId)?.id === section.id) return plain
+  // A section just created is not in the live list yet; in the field's own project
+  // its plain name already resolves, unless another section has the same name.
+  const want = foldName(name)
+  if (currentProjectId === section.project_id && !sections.some((s) => !s.deleted_at && s.project_id === currentProjectId && foldName(s.name) === want)) return plain
+  const path = sectionPath(section, projects)
+  return path.length ? `/${[...path.map((p) => p.name.replace(/\s+/g, '')), name.replace(/\s+/g, '')].join('/')}` : plain
+}
+
+/**
+ * Sections matching `query`, best first: the current project's first, then exact,
+ * name prefix, any word and project name. A `/Work/Bac` query lists only Work's
+ * sections. Sections whose names contain `/` are not offered, since no token names them.
+ */
+export function sectionSuggestions(query: string, sections: readonly SectionRef[], projects: readonly ProjectRef[], currentProjectId?: string): SectionSuggestion[] {
+  const { projectPart, namePart } = sectionQuery(query)
+  const q = foldName(namePart)
+  const qualified = projectPart ? matchProject(`#${projectPart}`, projects) : null
+  if (projectPart && !qualified) return []
+  const live = new Set(projects.filter((p) => !p.archived && !p.deleted_at).map((p) => p.id))
+  const byId = new Map(projects.filter((p) => live.has(p.id)).map((p) => [p.id, p]))
+  return sections
+    .filter((s) => !s.deleted_at && live.has(s.project_id) && !s.name.includes('/'))
+    .filter((s) => !qualified || s.project_id === qualified.id)
+    .map((s) => {
+      const path = sectionPath(s, [...byId.values()])
+      return { s, path, r: rank(s.name, [], q) }
+    })
+    .filter((x) => x.r >= 0)
+    .sort((a, b) => {
+      // The current project's sections lead a bare query.
+      const scope = (x: { s: SectionRef }) => (!qualified && currentProjectId && x.s.project_id === currentProjectId ? 0 : 1)
+      return scope(a) - scope(b) || a.r - b.r || a.path.length - b.path.length || a.s.name.localeCompare(b.s.name) || (a.s.id < b.s.id ? -1 : 1)
+    })
+    .slice(0, MAX)
+    .map(({ s, path }) => ({ section: s, path: path.map((p) => p.name), token: sectionToken(s, sections, projects, currentProjectId) }))
+}
+
 /** The token for a label: its name with spaces as dashes, which `findLabel` folds back. */
 export function labelToken(l: LabelRef): string {
   return `@${l.name.trim().replace(/\s+/g, '-')}`
@@ -105,10 +168,20 @@ export function labelSuggestions(query: string, labels: readonly LabelRef[]): La
     .map(({ l }) => ({ label: l, token: labelToken(l) }))
 }
 
-/** Whether the typed name is exactly an existing item (so no Create entry is offered). */
-export function hasExact(kind: 'project' | 'label', query: string, projects: readonly ProjectRef[], labels: readonly LabelRef[]): boolean {
+/** Whether the typed name is exactly an existing item in its target (so no Create entry is offered). */
+export function hasExact(
+  kind: 'project' | 'section' | 'label', query: string, projects: readonly ProjectRef[], labels: readonly LabelRef[],
+  sections: readonly SectionRef[] = [], currentProjectId?: string,
+): boolean {
   if (!query.trim()) return true
   if (kind === 'label') return !!findLabel(query, labels)
+  if (kind === 'section') {
+    const { projectPart, namePart } = sectionQuery(query)
+    const target = projectPart ? matchProject(`#${projectPart}`, projects) : currentProjectId ? projects.find((p) => p.id === currentProjectId) : undefined
+    if (!target || !namePart.trim()) return true
+    const q = foldName(namePart)
+    return sections.some((s) => !s.deleted_at && s.project_id === target.id && foldName(s.name) === q)
+  }
   const q = foldName(query)
   return projects.some((p) => !p.archived && !p.deleted_at && foldName(p.name) === q)
 }

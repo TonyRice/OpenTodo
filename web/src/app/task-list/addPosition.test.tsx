@@ -114,6 +114,20 @@ describe('entry points follow the preference (2.2)', () => {
     await r.unmount()
   })
 
+  it("a typed /Section wins over the row's section", async () => {
+    const p = await createProject({ name: 'Work' })
+    const doing = await createSection(p, 'Doing')
+    const later = await createSection(p, 'Later')
+    const project = (await db.projects.get(p)) as Project
+    const r = await render(<SectionQuickAdd project={project} sectionId={doing} sectionName="Doing" projects={[project]} labels={[]} onClose={() => undefined} />)
+    await flush()
+    await submitQuickAdd(r.container, 'typed /Later')
+    await waitFor(async () => (await db.tasks.count()) === 1)
+    expect(await ordered((t) => t.section_id === later)).toEqual(['typed'])
+    expect(await ordered((t) => t.section_id === doing)).toEqual([])
+    await r.unmount()
+  })
+
   it('the command bar follows it too', async () => {
     await createTask({ title: 'Old' })
     await setAddPosition('top')
@@ -146,6 +160,36 @@ describe('entry points follow the preference (2.2)', () => {
     await waitFor(() => rowTitles(r.container).length === 4)
     await waitFor(() => rowTitles(r.container)[1] === 'After A')
     expect(rowTitles(r.container)).toEqual(['A', 'After A', 'B', 'C'])
+    await r.unmount()
+  })
+
+  it('`o` lets a typed section win over the anchor section', async () => {
+    const p = await createProject({ name: 'Trip' })
+    const doing = await createSection(p, 'Doing')
+    const later = await createSection(p, 'Later')
+    const a = await createTask({ title: 'A', project_id: p, section_id: doing })
+    await createTask({ title: 'B', project_id: p, section_id: later })
+    const r = await render(<TaskListView route={{ view: 'project', id: p }} />)
+    await waitFor(() => rowTitles(r.container).length === 2)
+    await act(async () => { listState()!.focusQuickAdd(a) })
+    await submitQuickAdd(r.container, 'Typed /Later')
+    await waitFor(async () => (await db.tasks.count()) === 3)
+    expect(await ordered((t) => t.section_id === later)).toContain('Typed')
+    expect(await ordered((t) => t.section_id === doing)).toEqual(['A'])
+    await r.unmount()
+  })
+
+  it('`o` after a subtask leaves /Section in its title', async () => {
+    const p = await createProject({ name: 'Trip' })
+    const parent = await createTask({ title: 'Parent', project_id: p })
+    const child = await createTask({ title: 'Child', project_id: p, parent_id: parent })
+    const r = await render(<TaskListView route={{ view: 'project', id: p }} />)
+    await waitFor(() => rowTitles(r.container).length === 2)
+    await act(async () => { listState()!.focusQuickAdd(child) })
+    await submitQuickAdd(r.container, 'Sibling /Later')
+    await waitFor(async () => (await db.tasks.toArray()).find((t) => t.title === 'Sibling /Later')?.parent_id === parent, 'the subtask')
+    const sibling = (await db.tasks.toArray()).find((t) => t.title === 'Sibling /Later')
+    expect(sibling).toMatchObject({ title: 'Sibling /Later', parent_id: parent, section_id: null })
     await r.unmount()
   })
 })

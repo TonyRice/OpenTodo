@@ -31723,7 +31723,7 @@
     },
     "/api/v1/quick-add/parse": {
       "post": {
-        "description": "read a quick-add line with the account's languages, projects and labels; writes nothing, so a `read` token may call it; see [Quick-add parse](https://open-todo.app/docs/api/#quick-add-parse)",
+        "description": "read a quick-add line with the account's languages, projects, sections and labels; writes nothing, so a `read` token may call it; see [Quick-add parse](https://open-todo.app/docs/api/#quick-add-parse)",
         "externalDocs": {
           "url": "https://open-todo.app/docs/api/#tasks-projects-and-other-synced-data"
         },
@@ -31735,6 +31735,7 @@
                 "day_parts": false,
                 "line": "example",
                 "now": "example",
+                "project_id": "00000000-0000-4000-8000-000000000001",
                 "today": "example",
                 "url": "https://todo.example.com/"
               },
@@ -31754,6 +31755,12 @@
                   },
                   "now": {
                     "type": "string"
+                  },
+                  "project_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "today": {
                     "type": "string"
@@ -31796,6 +31803,9 @@
                   },
                   "title": "Buy paint for the fence",
                   "unmatched": [
+                    "example"
+                  ],
+                  "unmatched_sections": [
                     "example"
                   ]
                 },
@@ -31865,6 +31875,12 @@
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "unmatched_sections": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -31872,7 +31888,8 @@
                     "fields",
                     "origin",
                     "title",
-                    "unmatched"
+                    "unmatched",
+                    "unmatched_sections"
                   ],
                   "type": "object"
                 }

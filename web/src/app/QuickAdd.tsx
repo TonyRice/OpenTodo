@@ -10,9 +10,10 @@ import { timeSectorsOn } from '../lib/sectorNames'
 import { energyLevelsOn } from '../lib/energy'
 import { useUserPrefsRow } from '../lib/localData'
 import { createLabel, LabelExistsError } from '../lib/labels'
+import { useAllSections } from '../lib/sections'
 import {
   chipAtCaret, type Chip, dismissChip, type LabelRef, loadQuickAddSettings, onQuickAddSettingsChange, parse,
-  type ParseContext, type ProjectRef, type QuickAddInput, type QuickAddSettings, rebaseDismissed, resolveDayMonthOrder, resolveLanguages, type Span, toTaskInput,
+  type ParseContext, type ProjectRef, type QuickAddInput, type QuickAddSettings, rebaseDismissed, resolveDayMonthOrder, resolveLanguages, type SectionRef, type Span, toTaskInput,
 } from '../lib/nlp'
 import { useDictation } from './useDictation'
 import { useTokenSuggest } from './TokenSuggest'
@@ -86,6 +87,17 @@ function parseLine(value: string, ctx: Omit<ParseContext, 'dismissed'> | null, d
 }
 
 /** Quick add in a list: the understood chips and the title as it will be saved. */
+/** Whether the project the line is in has a live section to offer. */
+function projectHasSections(projectId: string | null | undefined, sections: readonly SectionRef[]): boolean {
+  return !!projectId && sections.some((s) => s.project_id === projectId && !s.deleted_at)
+}
+
+/** The sections this field offers: none on a subtask, else the caller's or every live one. */
+function sectionsFor(allow: boolean | (() => boolean), given: readonly SectionRef[] | undefined, live: readonly SectionRef[]): readonly SectionRef[] {
+  const on = typeof allow === 'function' ? allow() : allow
+  return on ? (given ?? live) : []
+}
+
 function LinePreview({ title, emptyTitle, ...chips }: ParseChipsProps & { title?: string; emptyTitle: boolean }) {
   return (
     <div id="quick-add-preview" role="status" aria-live="polite" className="empty:hidden">
@@ -112,7 +124,7 @@ function WinRefused() {
 }
 
 /** The parse options of a line typed now, or null while parsing is off. */
-function useParseContext(settings: QuickAddSettings, projects: readonly ProjectRef[]): () => Omit<ParseContext, 'dismissed'> | null {
+function useParseContext(settings: QuickAddSettings, projects: readonly ProjectRef[], sections: readonly SectionRef[], projectId?: string): () => Omit<ParseContext, 'dismissed'> | null {
   // The user's date format fills the automatic numeric order, and their first day of
   // the week decides "next week" (date-time-preferences D5, D6).
   const { prefs: dtPrefs, resolved } = useDateTimeFormat()
@@ -135,13 +147,15 @@ function useParseContext(settings: QuickAddSettings, projects: readonly ProjectR
       dayMonthOrder: resolveDayMonthOrder(settings, langs, dtPrefs),
       weekStart: resolved.weekStart,
       projects,
+      sections,
+      projectId,
       dayParts,
       energy,
       sectors,
       // A link typed or pasted becomes a link attachment (quick-add-links).
       links: signedIn,
     }
-  }, [settings, projects, dtPrefs, resolved, dayParts, energy, sectors, signedIn])
+  }, [settings, projects, sections, projectId, dtPrefs, resolved, dayParts, energy, sectors, signedIn])
 }
 
 /**
@@ -159,6 +173,12 @@ function useParseContext(settings: QuickAddSettings, projects: readonly ProjectR
 export const QuickAdd = forwardRef<HTMLTextAreaElement, {
   placeholder: string
   projects?: readonly QuickAddProject[]
+  /** The current project, for scoping a bare `/Section` and creating one there. */
+  projectId?: string
+  /** The sections; quick add loads every live section when this is absent. */
+  sections?: readonly SectionRef[]
+  /** False for an `o` add after a subtask, which follows its parent's section. */
+  allowSection?: boolean | (() => boolean)
   /** Every label (deleted ones are ignored) for resolving and colouring `@name` chips. */
   labels?: readonly LabelRef[]
   onAdd: (input: QuickAddInput) => Promise<void> | void
@@ -193,7 +213,7 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, {
   choices?: { items: readonly NextChoice[]; onPick: (choice: NextChoice) => void }
   /** Whether pasted files wait under the field and are attached to the new task (quick-add-files); off where the screen lists files itself. */
   pasteFiles?: boolean
-}>(function QuickAdd({ placeholder, projects = [], labels = [], onAdd, reuseProjectId, initialValue, formId, hideHint, autoFocus, label, voiceShortcut, layout = 'line', onAddAndOpen, escape, onAddMany, logDone, notes: notesOn = true, choices, pasteFiles = true }, ref) {
+}>(function QuickAdd({ placeholder, projects = [], projectId, sections: sectionsProp, allowSection = true, labels = [], onAdd, reuseProjectId, initialValue, formId, hideHint, autoFocus, label, voiceShortcut, layout = 'line', onAddAndOpen, escape, onAddMany, logDone, notes: notesOn = true, choices, pasteFiles = true }, ref) {
   // The `q` badge is printed only while "Show shortcut hints" is on (keyboard-shortcuts).
   const hints = useShortcutHints()
   const [value, setValue] = useState(initialValue ?? '')
@@ -214,15 +234,17 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, {
   const [highlight, setHighlight] = useState<number | null>(null)
   const [settings, setSettings] = useState(loadQuickAddSettings)
   useEffect(() => onQuickAddSettingsChange(() => setSettings(loadQuickAddSettings())), [])
-  const context = useParseContext(settings, projects)
+  const liveSections = useAllSections()
+  const sections = sectionsFor(allowSection, sectionsProp, liveSections)
+  const context = useParseContext(settings, projects, sections, projectId)
   const { parsed, refused } = useMemo(() => parseLine(value, context(), dismissed, !!logDone), [value, dismissed, context, logDone])
   const chips = useMemo(() => parsed?.chips ?? [], [parsed])
   const emptyTitle = parsed !== null && parsed.title === ''
   // The palette's field rows and the one ↑/↓ highlighted (palette-quick-add D3).
-  const rows = useMemo(() => fieldRows(chips), [chips])
+  const hasSections = projectHasSections(parsed?.projectId ?? projectId, sections)
+  const rows = useMemo(() => fieldRows(chips, hasSections), [chips, hasSections])
   const [row, setRow] = useState<number | null>(null)
   const pasted = usePastedFiles(inputRef, pasteFiles) // pasted files wait for the task (quick-add-files D2, D3)
-
   function change(raw: string) {
     // A title is one line: a line break pasted or dictated into it becomes a space.
     const next = raw.replace(/\r?\n/g, ' ')
@@ -237,7 +259,7 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, {
 
   // `#` and `@` suggestions (smart-title-tokens D1): a listbox under the field for the token at the caret.
   const energyOn = energyLevelsOn(useUserPrefsRow())
-  const suggest = useTokenSuggest({ input: inputRef, value, setValue: change, projects, labels, enabled: settings.enabled, energy: energyOn, reuseProjectId, tickedQuery: parsed?.title ?? value, onTicked: (title) => { void add(false, title) },
+  const suggest = useTokenSuggest({ input: inputRef, value, setValue: change, projects, labels, sections, projectId, enabled: settings.enabled, energy: energyOn, reuseProjectId, tickedQuery: parsed?.title ?? value, onTicked: (title) => { void add(false, title) },
     choices: choices && { items: choices.items, onPick: (choice) => { change(''); setDismissed([]); choices.onPick(choice) } } })
   // Unmatched #tokens are explained once the caret has left them (natural-language-capture "Unmatched tokens are explained").
   const misses = (parsed?.unmatched ?? []).filter((m) => !suggest.open || caretOutside(inputRef.current, m.span))
@@ -269,7 +291,7 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, {
     }
     const next = startToken(valueRef.current, r.kind)
     change(next.value)
-    if (r.kind === 'project' || r.kind === 'label' || r.kind === 'energy' || r.kind === 'priority') suggest.openAt(next.caret)
+    if (r.kind === 'project' || r.kind === 'section' || r.kind === 'label' || r.kind === 'energy' || r.kind === 'priority') suggest.openAt(next.caret)
     else caretTo(next.caret)
   }
 
@@ -407,7 +429,7 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, {
         />
         </span>
         {/* The line's field buttons (add-task-button D2): the calendar while recognition is on, then Priority, Project and Label. */}
-        {layout === 'line' && settings.enabled && <span className={lead}><LineTools chips={chips} date={lineDate} onEdit={edit} /></span>}
+        {layout === 'line' && settings.enabled && <span className={lead}><LineTools chips={chips} hasSections={hasSections} date={lineDate} onEdit={edit} /></span>}
         {voice.enabled && <span className={lead}><VoiceButton voice={voice} shortcut={voiceShortcut} /></span>}
         {!hideHint && hints && <span className={`${lead} max-sm:hidden`} data-kbd-hint><Kbd k={keysOf('list.quick-add')} only data-quick-add-hint /></span>}
         {layout !== 'sheet' && suggest.list}{suggest.live}{paste.offer}
@@ -422,8 +444,8 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, {
       {voice.enabled && <VoiceNotice voice={voice} />}
       {palette && <>
         <div id="quick-add-preview" role="status" aria-live="polite">
-          <FieldRows rows={rows} highlight={row} chipHighlight={highlight} projects={projects} labels={labels} line={lineInfo} onEdit={edit} onDismiss={(r) => r.chip && dismiss(r.chip)} />
-          {misses.length > 0 && <div className="flex flex-wrap gap-1.5 px-4 pb-2 text-meta"><ParseChips chips={[]} misses={misses} projects={projects} labels={labels} onDismiss={dismiss} onMiss={(m) => suggest.openAt(m.span.end)} /></div>}
+          <FieldRows rows={rows} highlight={row} chipHighlight={highlight} projects={projects} labels={labels} sections={sections} line={lineInfo} onEdit={edit} onDismiss={(r) => r.chip && dismiss(r.chip)} />
+          {misses.length > 0 && <div className="flex flex-wrap gap-1.5 px-4 pb-2 text-meta"><ParseChips chips={[]} misses={misses} projects={projects} labels={labels} sections={sections} onDismiss={dismiss} onMiss={(m) => suggest.openAt(m.span.end)} /></div>}
           {refused && <WinRefused />}
         </div>
         {webCalendar && lineDate.open && <LineDatePicker id={lineDate.id} due={lineDate.due} onPick={lineDate.pick} onKeyDown={lineDate.escape} />}
@@ -431,12 +453,12 @@ export const QuickAdd = forwardRef<HTMLTextAreaElement, {
       </>}
       {layout === 'sheet' && (
         <div id="quick-add-preview" role="status" aria-live="polite">
-          {misses.length > 0 && <div className="flex flex-wrap gap-1.5 px-3 pb-2 text-meta"><ParseChips chips={[]} misses={misses} projects={projects} labels={labels} onDismiss={dismiss} onMiss={(m) => suggest.openAt(m.span.end)} /></div>}
-          <SheetBar chips={chips} projects={projects} labels={labels} line={lineInfo} onDismiss={dismiss} onStart={edit} canSend={!!value.trim() && !emptyTitle} energy={energyOn && settings.enabled}
+          {misses.length > 0 && <div className="flex flex-wrap gap-1.5 px-3 pb-2 text-meta"><ParseChips chips={[]} misses={misses} projects={projects} labels={labels} sections={sections} onDismiss={dismiss} onMiss={(m) => suggest.openAt(m.span.end)} /></div>}
+          <SheetBar chips={chips} hasSections={hasSections} projects={projects} labels={labels} sections={sections} line={lineInfo} onDismiss={dismiss} onStart={edit} canSend={!!value.trim() && !emptyTitle} energy={energyOn && settings.enabled}
             notes={notesAllowed ? { open: notes !== null, start: notesField.open } : undefined} date={settings.enabled ? lineDate : undefined} />
         </div>
       )}
-      {layout === 'line' && <LinePreview chips={chips} misses={misses} projects={projects} labels={labels} highlight={highlight} line={lineInfo}
+      {layout === 'line' && <LinePreview chips={chips} misses={misses} projects={projects} labels={labels} sections={sections} highlight={highlight} line={lineInfo}
         onDismiss={dismiss} onMiss={(m) => suggest.openAt(m.span.end)} title={parsed?.title} emptyTitle={emptyTitle} />}
     </form>
   )

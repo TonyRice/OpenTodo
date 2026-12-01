@@ -97,6 +97,53 @@ func TestQuickAddParseReadTokenAcceptedAndWritesNothing(t *testing.T) {
 	c.mustStatus(resp, 403, out)
 }
 
+func TestQuickAddParseSectionsRoute(t *testing.T) {
+	e := ownerEnv(t)
+	resp, out := e.do("POST", "/api/v1/projects", map[string]any{"name": "Home"})
+	e.mustStatus(resp, 201, out)
+	homeID := out["id"].(string)
+	resp, out = e.do("POST", "/api/v1/sections", map[string]any{"name": "Backlog", "project_id": homeID})
+	e.mustStatus(resp, 201, out)
+	sectionID := out["id"].(string)
+
+	resp, out = e.do("POST", parsePath, parseBody("File the receipts /Backlog", "project_id", homeID))
+	e.mustStatus(resp, 200, out)
+	f := out["fields"].(map[string]any)
+	if f["project_id"] != homeID || f["section_id"] != sectionID || out["title"] != "File the receipts" {
+		t.Fatalf("hint: title %v fields %v", out["title"], f)
+	}
+	kinds := map[string]string{}
+	for _, raw := range out["chips"].([]any) {
+		ch := raw.(map[string]any)
+		kinds[ch["kind"].(string)] = ch["text"].(string)
+	}
+	if kinds["section"] != "Backlog" || kinds["project"] != "Home" {
+		t.Fatalf("chips = %v", kinds)
+	}
+	// Without a known hint the unique section still resolves, as an unknown id is ignored.
+	resp, out = e.do("POST", parsePath, parseBody("File the receipts /Backlog", "project_id", "nope"))
+	e.mustStatus(resp, 200, out)
+	if f := out["fields"].(map[string]any); f["section_id"] != sectionID {
+		t.Fatalf("unknown hint: fields %v", f)
+	}
+	// An unmatched one-segment token is explained; the task keeps its title.
+	resp, out = e.do("POST", parsePath, parseBody("File the receipts /gardn", "project_id", homeID))
+	e.mustStatus(resp, 200, out)
+	if got := out["unmatched_sections"].([]any); len(got) != 1 || got[0] != "/gardn" {
+		t.Fatalf("unmatched sections = %v", got)
+	}
+	// A path stays quiet.
+	resp, out = e.do("POST", parsePath, parseBody("Open /usr/local/bin"))
+	e.mustStatus(resp, 200, out)
+	if got := out["unmatched_sections"].([]any); len(got) != 0 {
+		t.Fatalf("path listed = %v", got)
+	}
+	// A project_id that is not a string is invalid input.
+	if code, _ := e.postRaw(parsePath, `{"line":"x","project_id":3}`); code != 400 {
+		t.Fatalf("numeric project_id: status %d, want 400", code)
+	}
+}
+
 func TestQuickAddParseAnonymous(t *testing.T) {
 	e := ownerEnv(t)
 	c := e.bearerClient()
@@ -156,6 +203,43 @@ func TestQuickAddParseChipsInSixLanguages(t *testing.T) {
 	}
 }
 
+func TestQuickAddParseSections(t *testing.T) {
+	if hasSectionToken("See https://example.com/a/b") || !hasSectionToken("File /Backlog") || hasSectionToken("Read / alone") {
+		t.Fatal("section token detection")
+	}
+	a := parseAccountData{
+		lang: "en", labels: map[string]string{}, names: map[string]string{"p-home": "Home"},
+		sections: map[string]string{"s-home-backlog": "Backlog"}, sectionsKnown: true,
+	}
+	a.ctx.Languages = []string{"en"}
+	a.ctx.Projects = []quickadd.Project{{ID: "p-home", Name: "Home"}}
+	a.ctx.Sections = []quickadd.Section{{ID: "s-home-backlog", Name: "Backlog", ProjectID: "p-home"}}
+	a.ctx.ProjectID = "p-home"
+	got := parseLine("File the receipts /Backlog", a, "2026-10-21", "08:00")
+	if got.Fields["project_id"] != "p-home" || got.Fields["section_id"] != "s-home-backlog" {
+		t.Fatalf("fields = %v", got.Fields)
+	}
+	var sectionChip, projectChip bool
+	for _, c := range got.Chips {
+		sectionChip = sectionChip || (c.Kind == "section" && c.Text == "Backlog")
+		projectChip = projectChip || (c.Kind == "project" && c.Text == "Home")
+	}
+	if !sectionChip || !projectChip {
+		t.Fatalf("chips = %+v", got.Chips)
+	}
+	got = parseLine("File /gardn", a, "2026-10-21", "08:00")
+	if strings.Join(got.UnmatchedSections, " ") != "/gardn" {
+		t.Fatalf("unmatched sections = %v", got.UnmatchedSections)
+	}
+	// Encrypted section names cannot be checked: no section and no false miss.
+	a.sectionsKnown = false
+	a.ctx.Sections = nil
+	got = parseLine("File /Backlog", a, "2026-10-21", "08:00")
+	if got.Fields["section_id"] != nil || len(got.UnmatchedSections) != 0 {
+		t.Fatalf("encrypted: fields %v, unmatched %v", got.Fields, got.UnmatchedSections)
+	}
+}
+
 func TestQuickAddParseUnmatchedProjectAndSpans(t *testing.T) {
 	a := parseAccountData{lang: "en", labels: map[string]string{}, names: map[string]string{}}
 	a.ctx.Languages = []string{"en"}
@@ -195,6 +279,7 @@ func TestQuickAddParseSharedVectors(t *testing.T) {
 				Title           string              `json:"title"`
 				Due             *quickadd.Due       `json:"due"`
 				ProjectID       *string             `json:"projectId"`
+				SectionID       *string             `json:"sectionId"`
 				Labels          []string            `json:"labels"`
 				Priority        *int                `json:"priority"`
 				EstimateMinutes *int                `json:"estimateMinutes"`
@@ -241,6 +326,9 @@ func TestQuickAddParseSharedVectors(t *testing.T) {
 			}
 			if want := deref(c.Expect.ProjectID); asString(f["project_id"]) != want {
 				t.Fatalf("project %v, want %q", f["project_id"], want)
+			}
+			if want := deref(c.Expect.SectionID); asString(f["section_id"]) != want {
+				t.Fatalf("section %v, want %q", f["section_id"], want)
 			}
 			var names []string
 			if ls, ok := f["labels"].([]parseLabel); ok {
@@ -302,7 +390,7 @@ func TestQuickAddParseLinks(t *testing.T) {
 func TestQuickAddParseLanguageOrder(t *testing.T) {
 	e := ownerEnv(t)
 	e.syncOps("devA", rop("l1", "user_prefs", "me", "language", "it", 1))
-	a, err := e.server.parseAccount(context.Background(), e.userID(), "fr;q=0.5, de-CH, es;q=0, nl;Q=0.8, ja")
+	a, err := e.server.parseAccount(context.Background(), e.userID(), "fr;q=0.5, de-CH, es;q=0, nl;Q=0.8, ja", false)
 	if err != nil {
 		t.Fatal(err)
 	}

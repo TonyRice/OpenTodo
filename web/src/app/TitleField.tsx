@@ -7,7 +7,7 @@
 import { type FocusEvent, type KeyboardEvent, type ReactNode, type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { hhmmOf, logicalToday } from '../lib/dates'
 import { useMe } from '../lib/sharing'
-import { dismissChip, type Chip, type LabelRef, loadQuickAddSettings, onQuickAddSettingsChange, type ProjectRef, rebaseDismissed, resolveDayMonthOrder, resolveLanguages, type Span } from '../lib/nlp'
+import { dismissChip, type Chip, type LabelRef, loadQuickAddSettings, onQuickAddSettingsChange, type ProjectRef, rebaseDismissed, resolveDayMonthOrder, resolveLanguages, type SectionRef, type Span } from '../lib/nlp'
 import { editPlan, parseEdit, type EditPlan } from '../lib/nlp/edit'
 import { composing } from '../lib/composeKey'
 import { preferredLanguages } from '../lib/i18n'
@@ -17,6 +17,7 @@ import { energyLevelsOn } from '../lib/energy'
 import { useUserPrefsRow } from '../lib/localData'
 import { ParseChips } from './ParseChips'
 import { useTokenSuggest } from './TokenSuggest'
+import { useAllSections } from '../lib/sections'
 
 export interface TitleFieldProps {
   /** The stored title. */
@@ -30,6 +31,14 @@ export interface TitleFieldProps {
   onCancel?: () => void
   projects: readonly ProjectRef[]
   labels: readonly LabelRef[]
+  /** The task's project, for scoping a bare `/Section`. */
+  projectId?: string
+  /** The task's current section, so setting it again writes nothing. */
+  sectionId?: string
+  /** The sections; the field loads every live section when this is absent. */
+  sections?: readonly SectionRef[]
+  /** False on a subtask, which follows its parent's section and never parses `/Section`. */
+  allowSection?: boolean
   readOnly?: boolean
   /** A growing textarea (the panel and the page) or a one-line input (the inline editor). */
   multiline?: boolean
@@ -50,7 +59,7 @@ export interface TitleFieldProps {
   enterKeyHint?: 'done'
 }
 
-export function TitleField({ title, value, onChange, onCommit, onCancel, projects, labels, readOnly = false, multiline = false, className = '', placeholder, ariaLabel, autoFocus, fieldRef, dataAttrs = {}, initialCaret, onKeyDownFirst, actions, enterKeyHint }: TitleFieldProps) {
+export function TitleField({ title, value, onChange, onCommit, onCancel, projects, labels, projectId, sectionId, sections: sectionsProp, allowSection = true, readOnly = false, multiline = false, className = '', placeholder, ariaLabel, autoFocus, fieldRef, dataAttrs = {}, initialCaret, onKeyDownFirst, actions, enterKeyHint }: TitleFieldProps) {
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   const root = useRef<HTMLDivElement>(null)
   // From the field's focus until the edit ends; focus moving to its own chips is still the edit.
@@ -64,6 +73,8 @@ export function TitleField({ title, value, onChange, onCommit, onCancel, project
   useEffect(() => onQuickAddSettingsChange(() => setSettings(loadQuickAddSettings())), [])
   const { prefs: dtPrefs, resolved } = useDateTimeFormat()
   const parsing = settings.enabled && !readOnly
+  const liveSections = useAllSections()
+  const sections = useMemo(() => (allowSection ? (sectionsProp ?? liveSections) : []), [allowSection, sectionsProp, liveSections])
   const prefs = useUserPrefsRow()
   const dayParts = dayPartsOn(prefs)
   // The `~deep` tokens only while the account offers energy (task-energy D3).
@@ -76,24 +87,24 @@ export function TitleField({ title, value, onChange, onCommit, onCancel, project
     const langs = preferredLanguages()
     return parseEdit(base.current, value, {
       today: logicalToday(), now: hhmmOf(new Date()), languages: resolveLanguages(settings, langs),
-      dayMonthOrder: resolveDayMonthOrder(settings, langs, dtPrefs), weekStart: resolved.weekStart, projects, dismissed, dayParts, energy,
+      dayMonthOrder: resolveDayMonthOrder(settings, langs, dtPrefs), weekStart: resolved.weekStart, projects, sections, projectId, dismissed, dayParts, energy,
       links: signedIn, // links typed in this edit become attachments (quick-add-links D5)
     })
-  }, [parsing, focused, value, settings, dtPrefs, resolved, projects, dismissed, dayParts, energy, signedIn])
+  }, [parsing, focused, value, settings, dtPrefs, resolved, projects, sections, projectId, dismissed, dayParts, energy, signedIn])
 
   const change = (next: string) => {
     const clean = multiline ? next.replace(/\n/g, ' ') : next
     setDismissed((d) => rebaseDismissed(value, clean, d))
     onChange(clean)
   }
-  const suggest = useTokenSuggest({ input, value, setValue: change, projects, labels, enabled: parsing && focused, energy })
+  const suggest = useTokenSuggest({ input, value, setValue: change, projects, labels, sections, projectId, enabled: parsing && focused, energy })
 
   const commit = () => {
     const text = value.trim()
     if (!text || (text === title && !parsed)) return onCommit({ patch: {}, labels: [], reminders: [] })
-    const plan = parsed ? editPlan({ title, project_id: null }, parsed) : { patch: text !== title ? { title: text } : {}, labels: [], reminders: [] }
-    // editPlan compares the project with the stored task's; the caller knows it, so pass every project token through.
-    if (parsed?.projectId) plan.patch.project_id = parsed.projectId
+    const plan = parsed
+      ? editPlan({ title, project_id: projectId ?? null, section_id: sectionId ?? null }, parsed)
+      : { patch: text !== title ? { title: text } : {}, labels: [], reminders: [] }
     onCommit(plan)
   }
 
@@ -158,7 +169,7 @@ export function TitleField({ title, value, onChange, onCommit, onCancel, project
       {actions?.(commit)}
       {focused && (chips.length > 0 || misses.length > 0) && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-meta" role="status" aria-live="polite" data-title-chips>
-          <ParseChips chips={chips} misses={misses} projects={projects} labels={labels}
+          <ParseChips chips={chips} misses={misses} projects={projects} labels={labels} sections={sections}
             line={parsed ? { due: parsed.due, datedByPhrase: chips.some((x) => x.kind === 'due') } : undefined}
             onDismiss={dismiss} onMiss={(m) => suggest.openAt(m.span.end)} />
         </div>

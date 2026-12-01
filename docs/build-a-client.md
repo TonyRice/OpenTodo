@@ -316,7 +316,7 @@ A REST-only client does **not** need the full Go/TypeScript shared-contract suit
 
 ### Quick-add parsing, without duplicating a parser
 
-`POST /api/v1/quick-add/parse` reads one line with the app's grammar and writes nothing, so a `read` token may call it ([quick-add parse](api.md#quick-add-parse)). Body: `{"line","url"?,"today"?,"now"?,"day_parts"?}`. Send `today` and `now` from the device; they win over the server's clock. The line is read in the account's interface language, then `Accept-Language`, then English, with the account's date order, week start and its projects and labels.
+`POST /api/v1/quick-add/parse` reads one line with the app's grammar and writes nothing, so a `read` token may call it ([quick-add parse](api.md#quick-add-parse)). Body: `{"line","url"?,"today"?,"now"?,"day_parts"?,"project_id"?}`. Send `today` and `now` from the device; they win over the server's clock. `project_id` is the current project, so a bare `/Section` resolves there; leave it out in the Inbox. The line is read in the account's interface language, then `Accept-Language`, then English, with the account's date order, week start and its projects, sections and labels.
 
 ```sh
 curl -sS -X POST "$OT/api/v1/quick-add/parse" \
@@ -324,7 +324,7 @@ curl -sS -X POST "$OT/api/v1/quick-add/parse" \
   -d '{"line":"Buy milk tomorrow p2 @shop +15","today":"2026-10-09","now":"10:00"}'
 ```
 
-With that exact line and context the shared vectors expect the title `Buy milk`, `due.date` `2026-10-10`, priority 2, label `shop` and an estimate of 15 minutes ([`quickadd.vectors.json`](../web/src/lib/nlp/quickadd.vectors.json)). The answer is `{title, fields, chips, unmatched, origin}`: `fields` holds only what the line set, in the form `POST /api/v1/tasks` takes; `chips` are preview spans; `unmatched` are `#names` that match no project; `origin` is the recognised origin of an optional `url` ([quick-add parse](api.md#quick-add-parse)).
+With that exact line and context the shared vectors expect the title `Buy milk`, `due.date` `2026-10-10`, priority 2, label `shop` and an estimate of 15 minutes ([`quickadd.vectors.json`](../web/src/lib/nlp/quickadd.vectors.json)). The answer is `{title, fields, chips, unmatched, unmatched_sections, origin}`: `fields` holds only what the line set, in the form `POST /api/v1/tasks` takes (a `/Section` token sets `section_id` and its `project_id`); `chips` are preview spans, with a `section` chip and an implicit `project` chip for the same token; `unmatched` are `#names` that match no project and `unmatched_sections` are `/names` that match no section (paths are left out); `origin` is the recognised origin of an optional `url` ([quick-add parse](api.md#quick-add-parse)).
 
 The answer is not a request body for `POST /api/v1/tasks`. `fields.labels` is `[{id?, name}]` and a label without an id must be created first; `fields.spent_minutes` becomes a time entry; `fields.reminders` becomes `POST /api/v1/reminders` after the task exists. Errors are 400 `invalid_input` (bad body, long line, bad date), 401 and 429 `rate_limited` above 60 parses a minute per account.
 

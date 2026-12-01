@@ -191,7 +191,7 @@ export function ReviewView({ step: routeStep }: { userId?: string; step?: string
       )}
       {addTo && (
         <Dialog title={t('Add a next action to {name}', { name: addTo.name })} onClose={() => setAddTo(null)}>
-          <QuickAdd autoFocus hideHint placeholder={t('What is the next step?')} label={t('Next action for {name}', { name: addTo.name })}
+          <QuickAdd autoFocus hideHint placeholder={t('What is the next step?')} label={t('Next action for {name}', { name: addTo.name })} projectId={addTo.id}
             projects={projects.filter((p) => !p.deleted_at && !p.archived)} labels={labels} onAdd={add}
             choices={addToChoices.length ? { items: addToChoices, onPick: choose } : undefined} />
         </Dialog>

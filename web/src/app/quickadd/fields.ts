@@ -10,7 +10,7 @@ import type { IconName } from '../../ui'
 export type QuickAddProject = ProjectRef & Partial<Pick<Project, 'color' | 'icon'>>
 
 /** The field a row stands for. */
-export type FieldKind = 'when' | 'project' | 'label' | 'priority' | 'estimate' | 'deadline' | 'recurrence' | 'reminder' | 'spent' | 'energy' | 'link'
+export type FieldKind = 'when' | 'project' | 'section' | 'label' | 'priority' | 'estimate' | 'deadline' | 'recurrence' | 'reminder' | 'spent' | 'energy' | 'link'
 
 export interface FieldRow {
   kind: FieldKind
@@ -21,14 +21,14 @@ export interface FieldRow {
 }
 
 /** The token that sets a field, typed at the end of the line; '' for words (dates). */
-export const FIELD_TOKEN: Partial<Record<FieldKind, string>> = { project: '#', label: '@', priority: 'p', estimate: '+', energy: '~' }
+export const FIELD_TOKEN: Partial<Record<FieldKind, string>> = { project: '#', section: '/', label: '@', priority: 'p', estimate: '+', energy: '~' }
 
 export const FIELD_ICON: Record<FieldKind, IconName> = {
-  when: 'calendar-days', project: 'folder', label: 'tag', priority: 'flag', estimate: 'clock',
+  when: 'calendar-days', project: 'folder', section: 'rows-3', label: 'tag', priority: 'flag', estimate: 'clock',
   deadline: 'hourglass', recurrence: 'repeat', reminder: 'bell', spent: 'timer', energy: 'zap', link: 'link',
 }
 
-const BASE: FieldKind[] = ['when', 'project', 'label', 'priority', 'estimate']
+const BASE: FieldKind[] = ['when', 'project', 'section', 'label', 'priority', 'estimate']
 const EXTRA: FieldKind[] = ['deadline', 'recurrence', 'reminder', 'spent', 'energy', 'link']
 
 /** The row a chip belongs to: due, someday, evening and the day part are all "When". */
@@ -36,11 +36,15 @@ export function fieldOf(kind: Chip['kind']): FieldKind {
   return kind === 'due' || kind === 'someday' || kind === 'sector' || kind === 'evening' || kind === 'daypart' ? 'when' : kind
 }
 
-/** The rows, in order: each base field once (one row per label), then the set extras. */
-export function fieldRows(chips: readonly Chip[]): FieldRow[] {
+/**
+ * The rows, in order: each base field once (one row per label), then the set extras.
+ * Section appears only when the line sets one or the project has sections.
+ */
+export function fieldRows(chips: readonly Chip[], hasSections = false): FieldRow[] {
   const of = (k: FieldKind) => chips.flatMap((chip, chipIndex) => (fieldOf(chip.kind) === k ? [{ kind: k, chip, chipIndex }] : []))
+  const base = BASE.filter((k) => k !== 'section' || hasSections || of('section').length > 0)
   return [
-    ...BASE.flatMap((k): FieldRow[] => {
+    ...base.flatMap((k): FieldRow[] => {
       const set = of(k)
       return set.length ? set : [{ kind: k }]
     }),

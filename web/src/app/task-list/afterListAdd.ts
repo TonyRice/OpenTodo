@@ -46,11 +46,18 @@ export async function afterListAdd(id: string, c: {
     c.insertAfter.current = id
     const anchor = await getTask(after)
     if (anchor) {
-      await moveTask(id, {
-        parent_id: anchor.parent_id,
-        ...(anchor.parent_id === null ? { section_id: await anchorSection(anchor, c.sectionMap()) } : {}),
-        at: { after },
-      })
+      const created = await getTask(id)
+      const anchorSec = anchor.parent_id === null ? await anchorSection(anchor, c.sectionMap()) : null
+      // A typed section wins over the anchor's: the task stays at that section's
+      // placement instead of being moved after a task in another section.
+      const typedWins = anchor.parent_id === null && !!created?.section_id && created.section_id !== anchorSec
+      if (!typedWins) {
+        await moveTask(id, {
+          parent_id: anchor.parent_id,
+          ...(anchor.parent_id === null ? { section_id: anchorSec } : {}),
+          at: { after },
+        })
+      }
     }
   }
   const inbox = c.route.view === 'inbox'

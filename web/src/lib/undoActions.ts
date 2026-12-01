@@ -740,7 +740,13 @@ export async function titleEditUndoable(id: string, patch: Partial<Task>, remind
   if (!task) return { entry: null, label: '' }
   const due = 'due' in patch ? patch.due ?? null : task.due
   const changes: Change[] = []
-  if (Object.keys(patch).length) changes.push({ entity: 'task', entityId: id, patch })
+  if (Object.keys(patch).length) {
+    // planTaskEdit carries a section (and the other carried fields) to a series' open
+    // records; project moves went through moveWithUndo before this (series-exceptions D6).
+    const planned = await planTaskEdit(id, patch)
+    if (planned) changes.push(...planned)
+    else changes.push({ entity: 'task', entityId: id, patch })
+  }
   changes.push(...planReminders(id, due, reminders))
   // Links typed in the edit become link attachments in the same change (quick-add-links D5).
   if (links.length) {

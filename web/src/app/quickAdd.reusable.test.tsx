@@ -61,6 +61,14 @@ describe('adding to a reusable list', () => {
     expect((await db.tasks.get(milk))!.completed_at).not.toBeNull()
   })
 
+  it('a typed section moves the reopened item to that section, last', async () => {
+    const { pid, milk } = await groceries()
+    const pantry = await createSection(pid, 'Pantry')
+    expect(await addToList({ title: 'milk', project_id: pid, section_id: pantry }, create)).toBe(milk)
+    expect((await db.tasks.get(milk))!).toMatchObject({ section_id: pantry, completed_at: null })
+    expect(bulkToast()!.label).toBe('Milk is back on the list')
+  })
+
   it('points at an open match without writing; Add anyway creates a second one', async () => {
     const { pid, bread } = await groceries()
     const before = await db.outbox.count()

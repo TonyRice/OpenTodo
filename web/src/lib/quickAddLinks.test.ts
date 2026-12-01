@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db, setMeta, useDatabase } from './db'
 import { createProject, createTask, createTasks, resetDeviceId, updateProject } from './ops'
+import { createSection } from './sections'
 import { reuseMatchFor } from './reuseAdd'
 import { parse } from './nlp/parse'
 import { editPlan, parseEdit } from './nlp/edit'
@@ -61,6 +62,14 @@ describe('links: order, no author, reusable lists', () => {
     await createTask({ title: 'Milk', project_id: list })
     expect(await reuseMatchFor({ title: 'Milk', project_id: list })).not.toBeNull()
     expect(await reuseMatchFor({ title: 'Milk', project_id: list, links: ['https://shop.example/milk'] })).toBeNull()
+  })
+
+  it('a typed section still reuses the item', async () => {
+    const list = await createProject({ name: 'Groceries' })
+    await updateProject(list, { reusable: true })
+    const section = await createSection(list, 'Aisle')
+    await createTask({ title: 'Milk', project_id: list })
+    expect(await reuseMatchFor({ title: 'Milk', project_id: list, section_id: section })).not.toBeNull()
   })
 })
 

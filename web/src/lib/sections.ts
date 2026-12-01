@@ -10,6 +10,13 @@ import type { Section, Task } from './types'
 import { t } from './i18n'
 import { uuid } from './ids'
 
+const NO_SECTIONS: Section[] = []
+
+/** Every live section, for quick add's section suggestions and chips. */
+export function useAllSections(): Section[] {
+  return useLiveQuery(() => db.sections.filter((s) => !s.deleted_at).toArray(), []) ?? NO_SECTIONS
+}
+
 /** Live sections of a project, in display order. */
 export async function projectSections(projectId: string): Promise<Section[]> {
   const list = await db.sections.where('project_id').equals(projectId).filter((s) => !s.deleted_at).toArray()

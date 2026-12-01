@@ -108,7 +108,7 @@ export function InlineEditor({ task, caret, compact = false, projects, labelMap,
       aria-description={compact ? undefined : t('Editing. Enter saves, Escape cancels, Shift+Enter opens the details.')}>
       <TitleField title={task.title} value={draft} onChange={setDraft} onCommit={commit}
         onCancel={cancel}
-        projects={projects} labels={labels} autoFocus initialCaret={caret} onKeyDownFirst={onKeyDownFirst}
+        projects={projects} labels={labels} projectId={task.project_id ?? undefined} sectionId={task.section_id ?? undefined} allowSection={!task.parent_id} autoFocus initialCaret={caret} onKeyDownFirst={onKeyDownFirst}
         enterKeyHint={compact ? 'done' : undefined}
         className={`ui-input w-full py-1 text-body ${compact ? 'min-h-11' : ''}`} ariaLabel={t('Title')} placeholder={t('Untitled')} dataAttrs={{ 'data-inline-title': true }}
         actions={compact ? (save) => (

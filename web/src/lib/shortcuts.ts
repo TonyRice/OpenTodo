@@ -521,8 +521,8 @@ export const SHORTCUTS: Shortcut[] = [
 /** Quick add syntax shown at the end of the sheet and the guide. */
 export const QUICK_ADD_SYNTAX: [string, string][] = [
   ['tomorrow · next Wed · 3 Feb · at 3pm', 'Due date and time (6 languages)'],
-  ['#project @label p1 +30m', 'Project, label, priority, estimate'],
-  ['# or @, then a few letters', 'Suggests projects or labels; Enter or Tab picks, #Home/Docs picks a sub-project'],
+  ['#project /Section @label p1 +30m', 'Project, section, label, priority, estimate'],
+  ['# or / or @, then a few letters', 'Suggests projects, sections or labels; Enter or Tab picks, #Home/Docs picks a sub-project, /Home/Docs/Backlog a section'],
   ['every Monday · remind me 30 min before', 'Repeat and remind (6 languages)'],
   ['"quoted text"', 'Keep text literally'],
   ['Backspace ×2 (end of line)', 'Highlight, then dismiss the last chip'],

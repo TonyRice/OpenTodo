@@ -25,9 +25,11 @@ export function parseEdit(base: string, draft: string, ctx: ParseContext): Parse
   return parse(draft, { ...ctx, dismissed: [...(ctx.dismissed ?? []), ...unchangedSpans(base, draft)] })
 }
 
-/** What a committed edit writes: the task fields, the label names to add and the reminders. */
+/** What a committed edit writes: the task fields, the section, the label names to add and the reminders. */
 export interface EditPlan {
   patch: Partial<Pick<Task, 'title' | 'due' | 'deadline' | 'start' | 'evening' | 'day_part' | 'energy' | 'priority' | 'estimate_minutes' | 'recurrence' | 'project_id'>>
+  /** The section a `/section` token set and its project (board-view; quick-add-section-token). */
+  section?: { id: string; projectId: string }
   /** Label names typed, in order; resolved (and created) by the caller, then added. */
   labels: string[]
   reminders: ParseResult['reminders']
@@ -36,7 +38,7 @@ export interface EditPlan {
 }
 
 /** The plan for a parse of an edited title; an empty patch apart from the title when nothing was recognised. */
-export function editPlan(task: Pick<Task, 'title' | 'project_id'>, r: ParseResult): EditPlan {
+export function editPlan(task: Pick<Task, 'title' | 'project_id'> & { section_id?: string | null }, r: ParseResult): EditPlan {
   const patch: EditPlan['patch'] = {}
   if (r.title !== task.title) patch.title = r.title
   if (r.due) patch.due = r.due
@@ -50,5 +52,8 @@ export function editPlan(task: Pick<Task, 'title' | 'project_id'>, r: ParseResul
   if (r.estimateMinutes) patch.estimate_minutes = r.estimateMinutes
   if (r.recurrence) patch.recurrence = r.recurrence
   if (r.projectId && r.projectId !== (task.project_id ?? null)) patch.project_id = r.projectId
-  return { patch, labels: r.labels, reminders: r.reminders, ...(r.links.length ? { links: r.links } : {}) }
+  const section = r.sectionId && r.sectionId !== (task.section_id ?? null)
+    ? { id: r.sectionId, projectId: r.projectId ?? task.project_id ?? '' }
+    : undefined
+  return { patch, ...(section ? { section } : {}), labels: r.labels, reminders: r.reminders, ...(r.links.length ? { links: r.links } : {}) }
 }

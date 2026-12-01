@@ -10,6 +10,7 @@ import { QuickAdd } from '../QuickAdd'
 
 const projects = [{ id: 'p-home', name: 'Home renovation', color: '#e8894a' }, { id: 'p-work', name: 'Work' }]
 const labels = [{ id: 'l-call', name: 'call' }]
+const sections = [{ id: 's-home-backlog', name: 'Backlog', project_id: 'p-home' }]
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -22,25 +23,34 @@ const input = () => q<HTMLTextAreaElement>('textarea[aria-label="Add a task"]')!
 const row = (kind: string) => q(`[data-field-row="${kind}"]`)!
 const highlighted = () => q('[data-highlighted]')?.getAttribute('data-field-row') ?? null
 
-async function palette(props: { onAdd?: () => void; onAddAndOpen?: () => void; escape?: () => void } = {}) {
-  return render(<QuickAdd layout="palette" placeholder="Add a task…" projects={projects} labels={labels}
+async function palette(props: { onAdd?: () => void; onAddAndOpen?: () => void; escape?: () => void; projectId?: string; sections?: typeof sections } = {}) {
+  return render(<QuickAdd layout="palette" placeholder="Add a task…" projects={projects} labels={labels} projectId={props.projectId} sections={props.sections}
     onAdd={props.onAdd ?? (() => {})} onAddAndOpen={props.onAddAndOpen} escape={{ label: 'Close', run: props.escape ?? (() => {}) }} />)
 }
 
 describe('field rows follow the line', () => {
-  it('When, Project, Label, Priority and Estimate with values or hints, the keys, and the title in the footer', async () => {
-    const r = await palette()
-    expect([...document.querySelectorAll('[data-field-row]')].map((e) => e.getAttribute('data-field-row'))).toEqual(['when', 'project', 'label', 'priority', 'estimate'])
+  it('When, Project, Section, Label, Priority and Estimate with values or hints, the keys, and the title in the footer', async () => {
+    const r = await palette({ projectId: 'p-home', sections })
+    expect([...document.querySelectorAll('[data-field-row]')].map((e) => e.getAttribute('data-field-row'))).toEqual(['when', 'project', 'section', 'label', 'priority', 'estimate'])
     expect(q('[data-quick-add-footer]')!.textContent).toContain('Understood as you type')
     await type(input(), 'Call Mia about the tiles tomorrow 5pm #HomeRenovation @call p2')
     expect(row('when').textContent).toContain('17:00')
     expect(row('project').textContent).toContain('Home renovation')
     expect(row('project').querySelector('kbd')!.textContent).toBe('#')
+    expect(row('section').hasAttribute('data-set')).toBe(false)
+    expect(row('section').textContent).toContain('/')
     expect(row('label').textContent).toContain('call')
     expect(row('priority').textContent).toContain('Priority 2')
     expect(row('estimate').hasAttribute('data-set')).toBe(false)
     expect(row('estimate').textContent).toContain('+30m')
     expect(q('[data-testid="quick-add-title"]')!.textContent).toContain('Call Mia about the tiles')
+    await r.unmount()
+  })
+
+  it('has no Section row when the project has no sections and the line sets none', async () => {
+    const r = await palette({ projectId: 'p-work' })
+    await type(input(), 'Buy primer')
+    expect([...document.querySelectorAll('[data-field-row]')].map((e) => e.getAttribute('data-field-row'))).toEqual(['when', 'project', 'label', 'priority', 'estimate'])
     await r.unmount()
   })
 

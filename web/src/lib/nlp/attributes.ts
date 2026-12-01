@@ -12,6 +12,16 @@ export interface ProjectRef {
   parent_id?: string | null
 }
 
+/** The slice of a section the section-token matcher needs. */
+export interface SectionRef {
+  id: string
+  name: string
+  project_id: string
+  position?: number
+  created_at?: number
+  deleted_at?: number | null
+}
+
 /** Upper bound for an estimate: one week, mirrors `MaxPositiveInt` on the server. */
 export const MAX_ESTIMATE_MINUTES = 10080
 
@@ -96,6 +106,77 @@ export function projectMiss(token: string, projects: readonly ProjectRef[]): { r
   if (!want) return null
   const n = projects.filter((p) => !p.archived && !p.deleted_at && foldName(p.name).startsWith(want)).length
   return n > 1 && !token.includes('/') ? { reason: 'ambiguous', count: n } : { reason: 'none' }
+}
+
+/** Split `/Section` or `/Project/Section` into its project path and section name; null for anything else. */
+function sectionParts(token: string): { projectPath: string; name: string } | null {
+  if (!token.startsWith('/') || token.length < 2) return null
+  const parts = token.slice(1).split('/')
+  if (parts.some((p) => !p)) return null
+  return { projectPath: parts.slice(0, -1).join('/'), name: parts[parts.length - 1] }
+}
+
+/** The live sections whose project is among the live projects the field offers. */
+function liveSections(sections: readonly SectionRef[], projects: readonly ProjectRef[]): SectionRef[] {
+  const live = new Set(projects.filter((p) => !p.archived && !p.deleted_at).map((p) => p.id))
+  return sections.filter((s) => !s.deleted_at && live.has(s.project_id))
+}
+
+function sectionOrder(a: SectionRef, b: SectionRef): number {
+  return (a.position ?? 0) - (b.position ?? 0) || (a.created_at ?? 0) - (b.created_at ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+}
+
+/** The one section among `candidates` a folded name or prefix names; duplicates inside one project resolve in section order. */
+function pickSection(candidates: readonly SectionRef[], want: string, oneProject: boolean): SectionRef | null {
+  const exact = candidates.filter((s) => foldName(s.name) === want)
+  if (exact.length === 1) return exact[0]
+  if (exact.length > 1) return oneProject ? [...exact].sort(sectionOrder)[0] : null
+  const prefix = candidates.filter((s) => foldName(s.name).startsWith(want))
+  return prefix.length === 1 ? prefix[0] : null
+}
+
+/**
+ * Resolve a `/Section` or `/Project/Section` token against the live sections of the projects
+ * the field offers (the current workspace). A bare token resolves only in `currentProjectId`
+ * when one is given; otherwise it resolves only when one live section in the account matches.
+ * A qualified token resolves inside its own project. `null` means the token stays in the title.
+ */
+export function matchSection(
+  token: string, sections: readonly SectionRef[], projects: readonly ProjectRef[], currentProjectId?: string,
+): SectionRef | null {
+  const parts = sectionParts(token)
+  if (!parts) return null
+  const want = foldName(parts.name)
+  if (!want) return null
+  const live = liveSections(sections, projects)
+  if (parts.projectPath) {
+    const project = matchProject(`#${parts.projectPath}`, projects)
+    if (!project) return null
+    return pickSection(live.filter((s) => s.project_id === project.id), want, true)
+  }
+  if (currentProjectId) return pickSection(live.filter((s) => s.project_id === currentProjectId), want, true)
+  return pickSection(live, want, false)
+}
+
+/** Why a `/token` names no section: none starts with it, or several do (with the path-noise guard). */
+export function sectionMiss(
+  token: string, sections: readonly SectionRef[], projects: readonly ProjectRef[], currentProjectId?: string,
+): { reason: 'none' } | { reason: 'ambiguous'; count: number } | null {
+  const parts = sectionParts(token)
+  if (!parts || matchSection(token, sections, projects, currentProjectId)) return null
+  const want = foldName(parts.name)
+  if (!want) return null
+  let candidates: SectionRef[]
+  if (parts.projectPath) {
+    const project = matchProject(`#${parts.projectPath}`, projects)
+    if (!project) return null
+    candidates = liveSections(sections, projects).filter((s) => s.project_id === project.id)
+  } else {
+    const live = liveSections(sections, projects)
+    candidates = currentProjectId ? live.filter((s) => s.project_id === currentProjectId) : live
+  }
+  const n = candidates.filter((s) => foldName(s.name).startsWith(want)).length
+  return n > 1 ? { reason: 'ambiguous', count: n } : { reason: 'none' }
 }
 
 /** `@name` → `name`, exactly as typed (trailing comma dropped); null otherwise. */

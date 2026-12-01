@@ -4449,6 +4449,9 @@
   "Create reset link": [
     "web/src/app/UsersPanel.tsx"
   ],
+  "Create section “{name}”": [
+    "web/src/app/TokenSuggest.tsx"
+  ],
   "Create sections": [
     "web/src/lib/rules/sentence.ts"
   ],
@@ -11606,6 +11609,9 @@
   "No section named \"{name}\"": [
     "web/src/lib/filter/evaluate.ts"
   ],
+  "No section “{name}” · stays in the title": [
+    "web/src/app/ParseChips.tsx"
+  ],
   "No sections in this project.": [
     "web/src/app/routines/words.tsx"
   ],
@@ -14296,7 +14302,7 @@
   "Project “{name}”: Set project flow…": [
     "web/src/app/palette/registry.ts"
   ],
-  "Project, label, priority, estimate": [
+  "Project, section, label, priority, estimate": [
     "web/src/lib/shortcuts.ts"
   ],
   "Projects": [
@@ -16055,9 +16061,11 @@
     "web/src/app/CalendarSyncPanel.tsx"
   ],
   "Section": [
+    "web/src/app/ParseChips.tsx",
     "web/src/app/RuleEditor.tsx",
     "web/src/app/assistant/blocks/BeforeAfter.tsx",
     "web/src/app/filter/ConditionEditor.tsx",
+    "web/src/app/quickadd/FieldRows.tsx",
     "web/src/app/routines/words.tsx",
     "web/src/app/rules/RuleFields.tsx",
     "web/src/app/task-detail/Facets.tsx",
@@ -16095,6 +16103,7 @@
   ],
   "Sections": [
     "web/src/app/ImportScreen.tsx",
+    "web/src/app/TokenSuggest.tsx",
     "web/src/app/routines/wordPicker.tsx"
   ],
   "Sections in a project, one per line": [
@@ -17824,7 +17833,7 @@
   "Suggestions": [
     "web/src/app/notes/NoteSearchField.tsx"
   ],
-  "Suggests projects or labels; Enter or Tab picks, #Home/Docs picks a sub-project": [
+  "Suggests projects, sections or labels; Enter or Tab picks, #Home/Docs picks a sub-project, /Home/Docs/Backlog a section": [
     "web/src/lib/shortcuts.ts"
   ],
   "Summarise": [
@@ -25350,6 +25359,9 @@
   ],
   "{count} reminder(s)": [
     "web/src/app/TriageView.tsx"
+  ],
+  "{count} sections match “{name}”": [
+    "web/src/app/ParseChips.tsx"
   ],
   "{count} selected": [
     "web/src/app/bulk/BulkActions.tsx"

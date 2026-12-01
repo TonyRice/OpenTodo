@@ -9,12 +9,18 @@ import (
 
 // Context is the reference state of one parse (ParseContext in parse.ts).
 type Context struct {
-	Today         string    `json:"today"` // YYYY-MM-DD
-	Now           string    `json:"now"`   // HH:MM
-	Languages     []string  `json:"languages"`
-	Projects      []Project `json:"projects"`
-	DayMonthOrder string    `json:"dayMonthOrder,omitempty"` // DM | MD; the first language's when empty
-	WeekStart     *int      `json:"weekStart,omitempty"`     // 0 = Sunday; Monday when nil
+	Today     string    `json:"today"` // YYYY-MM-DD
+	Now       string    `json:"now"`   // HH:MM
+	Languages []string  `json:"languages"`
+	Projects  []Project `json:"projects"`
+	// Sections are the live sections the field offers; nil when the caller has no
+	// section data, so /tokens stay text.
+	Sections []Section `json:"sections,omitempty"`
+	// ProjectID is the field's current project (a project view, a section row or
+	// the task being edited), used to scope a bare /Section.
+	ProjectID     string `json:"projectId,omitempty"`
+	DayMonthOrder string `json:"dayMonthOrder,omitempty"` // DM | MD; the first language's when empty
+	WeekStart     *int   `json:"weekStart,omitempty"`     // 0 = Sunday; Monday when nil
 	// DayParts reads the part phrases (OpenSpec change day-parts, D5): the
 	// account's Day parts preference.
 	DayParts bool `json:"dayParts,omitempty"`
@@ -48,6 +54,7 @@ type Result struct {
 	// DayPart is "morning" or "afternoon" from a part phrase (day-parts D5).
 	DayPart   string   `json:"dayPart,omitempty"`
 	ProjectID string   `json:"projectId,omitempty"`
+	SectionID string   `json:"sectionId,omitempty"`
 	Labels    []string `json:"labels"`
 	Priority  int      `json:"priority,omitempty"`
 	// Energy is "deep", "medium" or "low" from a `~` token, the last one on
@@ -90,8 +97,8 @@ func Parse(line string, ctx Context) Result {
 
 // Mark is one recognised attribute and the span of the line it came from, in
 // line order: the chips a client previews (OpenSpec change extension-v2, D1).
-// Kind is date, time, deadline, evening, daypart, someday, project, label,
-// priority, energy, estimate, recurrence, reminder or link.
+// Kind is date, time, deadline, evening, daypart, someday, project, section,
+// label, priority, energy, estimate, recurrence, reminder or link.
 type Mark struct {
 	Kind string
 	Span Span
@@ -113,8 +120,32 @@ func ParseMarked(line string, ctx Context) (Result, []Mark) {
 	for i := 0; i < len(p.tokens); {
 		i = p.step(i)
 	}
+	p.resolveSections()
 	r := p.result(quotes)
 	return r, p.marks(r)
+}
+
+// resolveSections resolves the first bare /Section that names a section once the
+// whole line is read, in the line's project, else the field's, else uniquely.
+func (p *parser) resolveSections() {
+	if p.section.set || len(p.bareSections) == 0 {
+		return
+	}
+	scope := p.ctx.ProjectID
+	if p.project.set {
+		scope = p.project.value
+	}
+	for _, c := range p.bareSections {
+		s := MatchSection(c.token, p.ctx.Sections, p.ctx.Projects, scope)
+		if s == nil {
+			continue
+		}
+		p.section = found{s.ID, c.span, true}
+		if !p.project.set {
+			p.project = found{s.ProjectID, c.span, true}
+		}
+		return
+	}
 }
 
 // marks lists the recognised spans in line order; a literal recurrence (one that
@@ -137,6 +168,7 @@ func (p *parser) marks(r Result) []Mark {
 		add("someday", *p.someday, r.Someday)
 	}
 	add("sector", p.sector.span, p.sector.set && r.Sector != "")
+	add("section", p.section.span, p.section.set)
 	add("project", p.project.span, p.project.set)
 	for _, l := range p.labels {
 		add("label", l.span, true)
@@ -164,6 +196,11 @@ type found struct {
 	set   bool
 }
 
+type bareSection struct {
+	token string
+	span  Span
+}
+
 // parser is the state of one Parse call: the tokens and what was recognised.
 type parser struct {
 	line           string
@@ -172,7 +209,10 @@ type parser struct {
 	bareHourIsTime bool
 	tokens         []token
 
-	date, deadline, project, rec found
+	date, deadline, project, section, rec found
+	// bareSections are /Section candidates, resolved after the line so a project
+	// token anywhere can scope them.
+	bareSections []bareSection
 	// dateBare marks a date from a month name alone, which a later complete
 	// date phrase replaces (quick-add-month-and-every-other D1); recStart is the
 	// date of a start phrase next to the rule (quick-add-weekday-recurrence D3).
@@ -229,6 +269,26 @@ func (p *parser) attribute(i int) (int, bool) {
 			p.project = found{pr.ID, one, true}
 			return i + 1, true
 		}
+	}
+	if p.ctx.Sections != nil && len(t.text) > 1 && t.text[0] == '/' {
+		projectPath, _, ok := sectionParts(t.text)
+		if !ok {
+			return i + 1, true // a slash token with no section path stays text
+		}
+		if projectPath != "" {
+			target := matchProject("#"+projectPath, p.ctx.Projects)
+			if target != nil && (!p.project.set || p.project.value == target.ID) && !p.section.set {
+				if s := MatchSection(t.text, p.ctx.Sections, p.ctx.Projects, ""); s != nil {
+					p.section = found{s.ID, one, true}
+					if !p.project.set {
+						p.project = found{s.ProjectID, one, true}
+					}
+				}
+			}
+			return i + 1, true
+		}
+		p.bareSections = append(p.bareSections, bareSection{t.text, one})
+		return i + 1, true
 	}
 	if l, ok := matchLabel(t.text); ok {
 		p.labels = append(p.labels, found{l, one, true})
@@ -469,6 +529,7 @@ func (p *parser) result(quotes []Span) Result {
 	}
 	add(p.sector.span, sectored)
 	add(p.deadline.span, p.deadline.set)
+	add(p.section.span, p.section.set)
 	add(p.project.span, p.project.set)
 	add(p.rec.span, p.rec.set)
 	add(p.priority.span, p.priority.value > 0)
@@ -479,7 +540,7 @@ func (p *parser) result(quotes []Span) Result {
 		// The form a 1.0 client reads when one means the same thing (recurrence-1-0-compatible).
 		rule = recurrence.Compatible(rule, due.Date)
 	}
-	out := Result{Due: due, Deadline: p.deadline.value, Someday: parked, Sector: map[bool]string{true: p.sector.value}[sectored], Evening: p.evening != nil, DayPart: p.dayPart.value, ProjectID: p.project.value,
+	out := Result{Due: due, Deadline: p.deadline.value, Someday: parked, Sector: map[bool]string{true: p.sector.value}[sectored], Evening: p.evening != nil, DayPart: p.dayPart.value, ProjectID: p.project.value, SectionID: p.section.value,
 		Priority: p.priority.value, EstimateMinutes: p.estimate.value, SpentMinutes: p.spent, Recurrence: rule, Labels: []string{}, Reminders: []Reminder{}}
 	for _, e := range p.energies {
 		remove = append(remove, e.span)

@@ -76,7 +76,7 @@ function TriageTitle({ task, projects, labels, onLeave }: { task: Task; projects
           void act(commitTitleEdit(task, plan, labels, projectName))
         }}
         onCancel={() => { revert.current = true; setDraft(task.title); onLeave() }}
-        projects={projects} labels={labels}
+        projects={projects} labels={labels} projectId={task.project_id ?? undefined} sectionId={task.section_id ?? undefined} allowSection={!task.parent_id}
         className="block w-full min-h-11 resize-none appearance-none border-0 bg-transparent p-0 text-inherit shadow-none outline-none [field-sizing:content] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-focus"
         ariaLabel={t('Title')} placeholder={t('Untitled')} dataAttrs={{ 'data-triage-title': true }} />
     </h2>

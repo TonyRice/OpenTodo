@@ -13,7 +13,7 @@ import { preferredPlacement } from '../lib/userPrefs'
 import { selectTask } from './signals'
 import { addTasksUndoable } from '../lib/pasteTasks'
 import { showBulkToast } from './bulk/toastStore'
-import { createSection, renameSection, reorderSection, setSectionStyle } from '../lib/sections'
+import { createSection, renameSection, reorderSection, setSectionStyle, useAllSections } from '../lib/sections'
 import { deleteSectionUndoable } from '../lib/undoActions'
 import { withUndoToast } from './undoable'
 import type { Label, Project, Section } from '../lib/types'
@@ -202,25 +202,31 @@ export function SectionQuickAdd({ project, sectionId, sectionName, projects, lab
   onClose: () => void
 }) {
   const root = useRef<HTMLDivElement>(null)
-  const onAdd = async ({ project_id, ...rest }: QuickAddInput) => {
-    // A #project typed in the line wins; the section only applies inside this project.
+  const allSections = useAllSections()
+  const onAdd = async (input: QuickAddInput) => {
+    const { project_id, ...rest } = input
+    // A #project typed in the line wins; a section token wins over this row's section.
     const target = project_id ?? project.id
+    const targetSection = rest.section_id ?? (target === project.id ? sectionId : null)
     // Top or bottom of the section or column (add-position D3).
     const placement = await preferredPlacement()
     // A reusable list reopens or points at an item it has (reusable-lists D3).
-    const id = await createUnlessReused({ ...rest, placement, project_id: target, section_id: target === project.id ? sectionId : null })
+    const id = await createUnlessReused({ ...rest, placement, project_id: target, section_id: targetSection })
     if (!id) return
     // Out of sight in a long section or column: say where it went (add-position D5).
     const list = root.current?.closest<HTMLElement>('[data-list-page]')
+    const shownSection = allSections.find((s) => s.id === targetSection)?.name ?? sectionName
     // Loaded with the first add: not needed on first load (web/bundle-budget.json).
-    if (target === project.id && list) void import('./task-list/announceAdded').then((m) => m.announceIfOutOfSight(id, { list: sectionName, placement, root: list, select: (x) => selectTask.request(x) })).catch(() => {}) // offline before it was cached: no announcement
+    if (target === project.id && list) void import('./task-list/announceAdded').then((m) => m.announceIfOutOfSight(id, { list: shownSection, placement, root: list, select: (x) => selectTask.request(x) })).catch(() => {}) // offline before it was cached: no announcement
   }
-  // A pasted list (paste-to-tasks D3): every line in this section unless it names a #project; one batch, one Undo.
+  // A pasted list (paste-to-tasks D3): every line in this section unless it names a #project or a section; one batch, one Undo.
   const onAddMany = async (inputs: QuickAddInput[]) => {
     const placement = await preferredPlacement()
-    await addManyToList(inputs.map(({ project_id, ...rest }) => {
+    await addManyToList(inputs.map((input) => {
+      const { project_id, ...rest } = input
       const target = project_id ?? project.id
-      return { ...rest, project_id: target, section_id: target === project.id ? sectionId : null }
+      const targetSection = rest.section_id ?? (target === project.id ? sectionId : null)
+      return { ...rest, project_id: target, section_id: targetSection }
     }), async (fresh) => {
       const added = await addTasksUndoable(fresh, { placement })
       showBulkToast(added.label, added.undoId)
@@ -238,7 +244,7 @@ export function SectionQuickAdd({ project, sectionId, sectionName, projects, lab
       if (to?.closest?.('[data-overlay-root]')) return
       if (!e.currentTarget.contains(to) && !(e.target as HTMLInputElement).value) onClose()
     }}>
-      <QuickAdd onAdd={onAdd} onAddMany={onAddMany} reuseProjectId={isReusable(project) ? project.id : null} projects={projects} labels={labels} hideHint autoFocus placeholder={wide ? t('Add a task to {sectionName}…', { sectionName }) : t('Add a task…')} label={t('Add a task to {sectionName}', { sectionName })} />
+      <QuickAdd onAdd={onAdd} onAddMany={onAddMany} projectId={project.id} reuseProjectId={isReusable(project) ? project.id : null} projects={projects} labels={labels} hideHint autoFocus placeholder={wide ? t('Add a task to {sectionName}…', { sectionName }) : t('Add a task…')} label={t('Add a task to {sectionName}', { sectionName })} />
     </div>
   )
 }

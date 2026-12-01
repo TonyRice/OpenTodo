@@ -1,27 +1,27 @@
 ---
 title: Quick add syntax
-summary: "Every word quick add understands: dates, times, projects, labels, priorities, estimates, nine languages and voice capture."
+summary: "Every word quick add understands: dates, times, projects, sections, labels, priorities, estimates, nine languages and voice capture."
 audience: user
 section: Reference
-specs: [natural-language-capture, voice-capture, manual-ordering, task-list-presentation]
+specs: [natural-language-capture, voice-capture, manual-ordering, task-list-presentation, sections-and-boards]
 screens: [settings/quick-add, settings/voice]
 order: 10
 ---
 # Quick add syntax
 
-Type one line in the quick-add box (press `q` in any task view, or click **Add task** at the top of the sidebar) and OpenTodo picks out the due date and time, project, labels, priority and estimate:
+Type one line in the quick-add box (press `q` in any task view, or click **Add task** at the top of the sidebar) and OpenTodo picks out the due date and time, project, section, labels, priority and estimate:
 
 ```
-Meeting with Sarah next Wed at 3pm #work @call p1 +30m
+Meeting with Sarah next Wed at 3pm #work /Calls @call p1 +30m
 ```
 
-creates **Meeting with Sarah**, due next Wednesday at 15:00, in project *Work*, with the label *call*, priority 1, estimated at 30 minutes.
+creates **Meeting with Sarah**, due next Wednesday at 15:00, in project *Work*, section *Calls*, with the label *call*, priority 1, estimated at 30 minutes.
 
 Everything runs in your browser. The parser needs no network, sends nothing anywhere, and gives the same result on every device for the same line, date, languages and projects. The created task stores the resolved date, so other devices never parse the line again.
 
 ## Preview chips
 
-As you type, each thing OpenTodo recognises shows up as a chip under the input and is tinted in the line itself (underlined in high contrast), and the title preview (`→ Meeting with Sarah`) shows what will be saved. Nothing is hidden: if there is no chip, the text stays in the title. The same line works in the list, the phone's add sheet and the [command bar](#in-the-command-bar)'s Add mode, and gives the same task everywhere. The command bar lists what it understood as one row per field, with the token that sets each one; the phone's sheet shows plain chips, a date button that opens a small calendar, and buttons (priority, label, estimate, project) that start a token for you. Beside a list's add field, the priority, project and label buttons do the same: each starts its token and lists the choices. A priority or project the line already sets has its words selected, and the label button always starts another label. To pick a day rather than type it, open the calendar: the calendar button beside a list's add field, the **When** row in the command bar, or the date button on the phone. The picked day goes into the line as words (`tomorrow 17:00`, `Fri 28 Nov`), replacing any date already there, so it works exactly like a typed one.
+As you type, each thing OpenTodo recognises shows up as a chip under the input and is tinted in the line itself (underlined in high contrast), and the title preview (`→ Meeting with Sarah`) shows what will be saved. Nothing is hidden: if there is no chip, the text stays in the title. A section token shows a **Section** chip and, when the line has no project chip, a **Project** chip for the project that section belongs to; both share the token, so dismissing either keeps `/Section` as text. The same line works in the list, the phone's add sheet and the [command bar](#in-the-command-bar)'s Add mode, and gives the same task everywhere. The command bar lists what it understood as one row per field, with the token that sets each one; the phone's sheet shows plain chips, a date button that opens a small calendar, and buttons (priority, label, estimate, project, and a section button when the project has sections or the line sets one) that start a token for you. Beside a list's add field, the priority, project and label buttons do the same, and a section button joins them when the project has sections or the line sets one: each starts its token and lists the choices. A priority, project or section the line already sets has its words selected, and the label button always starts another label. To pick a day rather than type it, open the calendar: the calendar button beside a list's add field, the **When** row in the command bar, or the date button on the phone. The picked day goes into the line as words (`tomorrow 17:00`, `Fri 28 Nov`), replacing any date already there, so it works exactly like a typed one.
 
 | To… | Do this |
 | --- | --- |
@@ -39,15 +39,16 @@ To write the task's [notes](notes-and-subtasks.md#write-notes) while you add it,
 
 ## In the command bar
 
-In the [command bar](search.md#four-modes)'s Add mode (<kbd>q</kbd> on screens without a quick add, or <kbd>+</kbd> in the box), what quick add understood is a row per field: **When**, **Project**, **Label**, **Priority** and **Estimate**, plus **Deadline**, **Repeats**, **Reminder** and **Time spent** when you type them. Each row shows its value, or how to set it (`#`, `@`, `p1`, `+30m`). Click a row, or move to it with <kbd>↓</kbd> and press <kbd>Tab</kbd>: a set field's words are selected so you can type over them, and an empty field gets its token at the end of the line. The `×` on a row keeps its words as text. <kbd>Enter</kbd> adds the task and keeps the box open for the next one; <kbd>Shift</kbd>+<kbd>Enter</kbd> adds it and opens it.
+In the [command bar](search.md#four-modes)'s Add mode (<kbd>q</kbd> on screens without a quick add, or <kbd>+</kbd> in the box), what quick add understood is a row per field: **When**, **Project**, **Label**, **Priority** and **Estimate**, a **Section** row when the project has sections or the line sets one, plus **Deadline**, **Repeats**, **Reminder** and **Time spent** when you type them. Each row shows its value, or how to set it (`#`, `/`, `@`, `p1`, `+30m`). Click a row, or move to it with <kbd>↓</kbd> and press <kbd>Tab</kbd>: a set field's words are selected so you can type over them, and an empty field gets its token at the end of the line. The `×` on a row keeps its words as text. <kbd>Enter</kbd> adds the task and keeps the box open for the next one; <kbd>Shift</kbd>+<kbd>Enter</kbd> adds it and opens it.
 
-On a phone, the add sheet shows plain chips for what it understood, then a row of buttons. The date button opens the quick dates, the month and a few times: a tap writes the date into the line in words (`tomorrow 17:00`, `Fri 28 Nov`), replacing a date the line already has, and **Clear** takes it out again, so the line always shows what will be saved. The priority, label, estimate and project buttons start a token for you, and the notes button opens the notes field. The sheet stays open after you add a task, with the box empty and the keyboard up, so you can type the next one straight away; tap outside it or swipe it down when you are done.
+On a phone, the add sheet shows plain chips for what it understood, then a row of buttons. The date button opens the quick dates, the month and a few times: a tap writes the date into the line in words (`tomorrow 17:00`, `Fri 28 Nov`), replacing a date the line already has, and **Clear** takes it out again, so the line always shows what will be saved. The priority, label, estimate and project buttons start a token for you, the section button joins them when the project has sections or the line sets one, and the notes button opens the notes field. The sheet stays open after you add a task, with the box empty and the keyboard up, so you can type the next one straight away; tap outside it or swipe it down when you are done.
 
 ## Tokens (any language)
 
 | Token | Meaning | Examples |
 | --- | --- | --- |
 | `#name` | Project, including sub-projects. Case-insensitive; spaces, `-` and `_` are ignored. An exact name wins, otherwise a unique prefix; `#Home/Docs` picks *Docs* under *Home*. If nothing matches, or a prefix fits several projects, the token stays in the title and a grey chip says so. | `#work`, `#trav` (Travel), `#sideproject` (Side Project), `#Home/Docs` |
+| `/Section` | Section, matched ignoring case, accents, spaces, `-` and `_`. In a project it means that project's section; `/Project/Section` names the project too, including a nested path, and works from any view. | `/Backlog`, `/Home/Docs/Backlog` |
 | `@name` | Label, matched ignoring case. A name with no label yet creates one when you press Enter; its chip says *New label* until then. Use as many as you like. | `@call`, `@waiting-for` |
 | `p1`–`p4` | Priority, 1 highest, 4 [no priority](priorities.md#no-priority), the default. Typing `p` after a space lists the four levels with [your names for them](priorities.md); only the number is read. | `p1`, `P3` |
 | `+duration` | Estimate in minutes, from 1 minute to 7 days (10080 minutes). Shown on the task row. | `+30`, `+30m`, `+45min`, `+2h`, `+1h30`, `+1.5h` |
@@ -57,6 +58,23 @@ On a phone, the add sheet shows plain chips for what it understood, then a row o
 The same works when you edit a title in the task panel: type ` tomorrow p1` after the title and press <kbd>Enter</kbd>, and the date and priority are set with the title left as it was; only what you typed in this edit is read, and **Undo** takes it back.
 
 Type `#` or `@` and a list of your projects or labels opens under the field, narrowed as you type; arrows move, <kbd>Enter</kbd> or <kbd>Tab</kbd> picks, <kbd>Esc</kbd> closes it. When nothing has that name, the last entry creates it.
+
+### Sections
+
+A section token puts the task straight into a section of a project:
+
+- In a project's quick add, a section's add row or a task's title, `/Backlog` means that project's Backlog.
+- `/Home/Backlog` names the project too, so it works from the Inbox, Today or any other view. The project part follows `#project`: exact name first, then a unique prefix, and it may be a nested path (`/Home/Docs/Backlog`).
+- With no project on screen, a bare `/Backlog` means the only live section with that name in your workspace. When two projects have one, the token stays in the title and a grey chip says how many match.
+- A bare section takes a `#project` on the same line in either order: `File /Backlog #Work` and `File #Work /Backlog` do the same.
+- A section belongs to its project, so a section token sets the project too. The preview shows a **Section** chip and, when the line has no project chip, a **Project** chip for that project; both share the token, so dismissing either keeps `/Section` as text.
+- Only one section is set per line. A second section token stays in the title.
+- A task with a section token lands at the top or bottom of that section, following [Add new tasks](#where-new-tasks-go). When you edit a title and append `/Backlog`, the task moves to the end of the section, like the Section picker in its panel; **Undo** takes the move back with the title.
+- A subtask never takes a section from a token: it follows its parent's section, so `/Backlog` stays in a subtask's title.
+- A section whose name contains `/` cannot be typed as a token; assign it in the task panel instead.
+- In a [reusable list](reusable-lists.md), a line with a section token still reopens the item it matches and moves it to that section.
+
+Type `/` and a list of sections opens under the field, narrowed as you type. Each section shows its project's path, the current project's sections come first, and `/Work/Bac` narrows the list to Work's sections. When the token names a project that has no such section, the last entry creates it there through the op log, offline included; with no project (the Inbox, Today) no Create section entry is offered.
 
 Without the `+`, `45min` and `2h` also work, except that `2h` is left alone when French, Spanish or Portuguese is active, because those languages write times as `15h`.
 
@@ -279,8 +297,8 @@ Rules cover the whole [rule grammar](recurrence.md): weekday lists (`every mon, 
 
 ## Not understood
 
-An unknown `#name` stays in the title unless you pick **Create project** from the list. The server and the REST API do not parse lines; the [`ot` CLI](cli.md) does with `ot add --natural`. Some ideas are listed under [future ideas](../ROADMAP.md#future-ideas).
+An unknown `#name` stays in the title unless you pick **Create project** from the list. An unknown one-word `/section` stays too, with a grey chip (or **Create section** when the line names a project); a multi-segment path such as `/usr/local/bin` stays quietly in the title, so ordinary paths are not explained. The server and the REST API do not parse lines; the [`ot` CLI](cli.md) does with `ot add --natural` (its section tokens follow in a later change), and `POST /api/v1/quick-add/parse` does for clients that do not run the web parser. Some ideas are listed under [future ideas](../ROADMAP.md#future-ideas).
 
 ## Data
 
-Estimates are stored in the additive task field `estimate_minutes` (integer 1–10080 or null; see [api.md](api.md) and [sync.md](sync.md)). `@name` tokens are stored as label ids in the task's `labels` list, never as names; a new label is written as its own operation before the task, so both sync together and work offline.
+Estimates are stored in the additive task field `estimate_minutes` (integer 1–10080 or null; see [api.md](api.md) and [sync.md](sync.md)). `@name` tokens are stored as label ids in the task's `labels` list, never as names; a new label is written as its own operation before the task, so both sync together and work offline. A `/Section` token is stored as the task's `section_id` and its project's `project_id`; a section you create from the list is its own operation, written before the task, so both appear offline and upload in that order.

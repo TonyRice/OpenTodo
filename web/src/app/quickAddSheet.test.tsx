@@ -106,8 +106,8 @@ describe('the add button', () => {
 })
 
 describe('chips and tools (palette-quick-add D7; natural-language-capture "Quick add tools on a phone")', () => {
-  async function openSheet() {
-    navigate({ view: 'today' })
+  async function openSheet(route: Parameters<typeof navigate>[0] = { view: 'today' }) {
+    navigate(route)
     const r = await render(<Shell user={user} onLogout={() => {}} />)
     await waitFor(() => !!document.querySelector('[data-add-button]'), 'the add button')
     await click(document.querySelector<HTMLButtonElement>('[data-add-button]')!)
@@ -128,6 +128,32 @@ describe('chips and tools (palette-quick-add D7; natural-language-capture "Quick
     await waitFor(() => field()!.value === 'Buy primer #', 'the # token')
     expect(document.activeElement).toBe(field())
     await waitFor(() => !!document.querySelector('[data-token-suggestions="project"]'))
+    await r.unmount()
+  })
+
+  it('the section tool starts `/`, opens the sections and send saves the section and its project', async () => {
+    const { createProject } = await import('../lib/ops')
+    const { createSection } = await import('../lib/sections')
+    const pid = await createProject({ name: 'Home' })
+    const sid = await createSection(pid, 'Backlog')
+    const r = await openSheet({ view: 'project', id: pid })
+    await type(field()!, 'File the receipts')
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    document.querySelector('[data-sheet-tool="section"]')!.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+    await click(document.querySelector('[data-sheet-tool="section"]')!)
+    await waitFor(() => field()!.value === 'File the receipts /', 'the / token')
+    expect(document.activeElement).toBe(field())
+    await waitFor(() => !!document.querySelector('[data-token-suggestions="section"]'), 'the sections')
+    await act(async () => {
+      document.querySelector(`[data-suggestion="${sid}"]`)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    })
+    await waitFor(() => field()!.value.trim() === 'File the receipts /Backlog', 'the section written')
+    await waitFor(() => document.querySelector('[data-sheet-chip="section"]')?.textContent?.includes('Backlog') === true, 'the section chip')
+    expect(document.querySelector('[data-sheet-chip="project"]')!.textContent).toContain('Home')
+    await click(document.querySelector('[data-sheet-send]')!)
+    await waitFor(async () => (await db.tasks.count()) === 1, 'the task')
+    expect((await db.tasks.toArray()).map((t) => [t.title, t.project_id, t.section_id])).toEqual([['File the receipts', pid, sid]])
     await r.unmount()
   })
 

@@ -120,7 +120,7 @@ function Body({ m, task, viewer, readOnly, locked, root, facts: props, nav, onBa
       <PhoneTaskView
         title={(
           <TitleField multiline title={task.title} value={m.title} onChange={m.setTitle} onCommit={m.commitTitle}
-            projects={props.projects} labels={m.labelList} readOnly={readOnly} fieldRef={m.titleField}
+            projects={props.projects} labels={m.labelList} projectId={task.project_id ?? undefined} sectionId={task.section_id ?? undefined} allowSection={!task.parent_id} readOnly={readOnly} fieldRef={m.titleField}
             className="block w-full resize-none overflow-hidden rounded-control bg-transparent text-h1 font-semibold text-strong focus:outline-none focus-visible:ring-2 focus-visible:ring-focus/30"
             ariaLabel={t('Title')} placeholder={t('Untitled')} dataAttrs={{ 'data-task-title': true }} />
         )}

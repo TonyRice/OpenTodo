@@ -4,7 +4,7 @@
 // editors, so a title typed in either place reads the same.
 import { describeDue, formatDate, hhmmOf, logicalToday, todayISO } from '../lib/dates'
 import { sectorLabel } from '../lib/sectorNames'
-import { type Chip, describeOffset, findLabel, formatMinutes, type LabelRef, type ProjectRef, type ReminderPhrase, resolveReminder } from '../lib/nlp'
+import { type Chip, describeOffset, findLabel, formatMinutes, type LabelRef, type ProjectRef, type ReminderPhrase, resolveReminder, type SectionRef } from '../lib/nlp'
 import type { Unmatched } from '../lib/nlp/parse'
 import type { Due } from '../lib/types'
 import { hueFor, Icon, Tooltip, type HueName } from '../ui'
@@ -23,6 +23,7 @@ export const CHIP_HUE: Record<Chip['kind'], HueName> = {
   evening: 'indigo',
   daypart: 'indigo',
   project: 'slate',
+  section: 'blue',
   label: 'cyan',
   link: 'slate',
   priority: 'orange',
@@ -51,7 +52,7 @@ function projectPath(id: string, projects: readonly ProjectRef[]): string {
   return names.join(' › ') || '?'
 }
 
-export function chipText(chip: Chip, projects: readonly ProjectRef[], labels: readonly LabelRef[], line?: { due: Due | null; datedByPhrase: boolean }): string {
+export function chipText(chip: Chip, projects: readonly ProjectRef[], labels: readonly LabelRef[], line?: { due: Due | null; datedByPhrase: boolean }, sections?: readonly SectionRef[]): string {
   switch (chip.kind) {
     case 'recurrence':
       // Without a typed date the series starts on the rule's first occurrence (quick-add-recurrence D4).
@@ -78,6 +79,8 @@ export function chipText(chip: Chip, projects: readonly ProjectRef[], labels: re
       return t('Deadline {date}', { date: dueInWords({ date: chip.value as string }) })
     case 'project':
       return `#${projectPath(chip.value as string, projects)}`
+    case 'section':
+      return sections?.find((s) => s.id === chip.value)?.name ?? String(chip.value)
     case 'label':
       return `@${findLabel(String(chip.value), labels)?.name ?? String(chip.value)}`
     case 'priority':
@@ -94,7 +97,7 @@ export function chipText(chip: Chip, projects: readonly ProjectRef[], labels: re
   }
 }
 
-const KIND_NAME = translatedMap<Chip['kind']>({ due: msg('Due'), deadline: msg('Deadline'), someday: msg('Someday'), sector: msg('Time sector'), evening: msg('Evening'), daypart: msg('Part of the day'), project: msg('Project'), label: msg('Label'), priority: msg('Priority'), estimate: msg('Estimate'), spent: msg('Time spent'), recurrence: msg('Repeats'), reminder: msg('Reminder'), energy: msg('Energy'), link: msg('Link') })
+const KIND_NAME = translatedMap<Chip['kind']>({ due: msg('Due'), deadline: msg('Deadline'), someday: msg('Someday'), sector: msg('Time sector'), evening: msg('Evening'), daypart: msg('Part of the day'), project: msg('Project'), section: msg('Section'), label: msg('Label'), priority: msg('Priority'), estimate: msg('Estimate'), spent: msg('Time spent'), recurrence: msg('Repeats'), reminder: msg('Reminder'), energy: msg('Energy'), link: msg('Link') })
 
 
 export interface ParseChipsProps {
@@ -102,6 +105,8 @@ export interface ParseChipsProps {
   misses?: readonly Unmatched[]
   projects: readonly ProjectRef[]
   labels: readonly LabelRef[]
+  /** The sections, so a section chip reads its name rather than its id. */
+  sections?: readonly SectionRef[]
   /** The chip Backspace highlighted, about to be dismissed. */
   highlight?: number | null
   line?: { due: Due | null; datedByPhrase: boolean }
@@ -110,11 +115,11 @@ export interface ParseChipsProps {
   onMiss?: (miss: Unmatched) => void
 }
 
-export function ParseChips({ chips, misses = [], projects, labels, highlight = null, line, onDismiss, onMiss }: ParseChipsProps) {
+export function ParseChips({ chips, misses = [], projects, labels, sections = [], highlight = null, line, onDismiss, onMiss }: ParseChipsProps) {
   return (
     <>
       {chips.map((c, i) => {
-        const text = chipText(c, projects, labels, line)
+        const text = chipText(c, projects, labels, line, sections)
         const source = c.spans.map((s) => s.text).join(' … ')
         const label = c.kind === 'label' ? findLabel(String(c.value), labels) : undefined
         return (
@@ -145,17 +150,25 @@ export function ParseChips({ chips, misses = [], projects, labels, highlight = n
           </Tooltip>
         )
       })}
-      {misses.map((m) => (
-        // A #token that names no project stays in the title; the chip says why and reopens the list (smart-title-tokens D4).
-        <button key={`miss-${m.span.start}`} type="button" data-unmatched={m.reason}
-          className="inline-flex items-center gap-1 rounded-full border border-dashed border-input px-2 py-0.5 text-muted hover:bg-sunken dark:hover:bg-raised"
-          onClick={() => onMiss?.(m)}>
-          <Icon name="folder" size="xs" className="text-faint" />
-          {m.reason === 'ambiguous'
-            ? t('{count} projects match “{name}”', { count: m.count, name: m.span.text.slice(1) })
-            : t('No project “{name}” · stays in the title', { name: m.span.text.slice(1) })}
-        </button>
-      ))}
+      {misses.map((m) => {
+        // A #token that names no project, or a /token that names no section, stays in the
+        // title; the chip says why and reopens the list (smart-title-tokens D4).
+        const section = m.kind === 'section'
+        return (
+          <button key={`miss-${m.span.start}`} type="button" data-unmatched={m.reason} data-miss-kind={m.kind}
+            className="inline-flex items-center gap-1 rounded-full border border-dashed border-input px-2 py-0.5 text-muted hover:bg-sunken dark:hover:bg-raised"
+            onClick={() => onMiss?.(m)}>
+            <Icon name={section ? 'rows-3' : 'folder'} size="xs" className="text-faint" />
+            {section
+              ? m.reason === 'ambiguous'
+                ? t('{count} sections match “{name}”', { count: m.count, name: m.span.text.slice(1) })
+                : t('No section “{name}” · stays in the title', { name: m.span.text.slice(1) })
+              : m.reason === 'ambiguous'
+                ? t('{count} projects match “{name}”', { count: m.count, name: m.span.text.slice(1) })
+                : t('No project “{name}” · stays in the title', { name: m.span.text.slice(1) })}
+          </button>
+        )
+      })}
     </>
   )
 }

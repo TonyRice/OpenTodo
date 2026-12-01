@@ -16,10 +16,11 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers() })
 
 const projects = [{ id: 'p-work', name: 'Work' }]
+const sections = [{ id: 's-work-backlog', name: 'Backlog', project_id: 'p-work' }]
 
-function Harness({ title, onCommit, readOnly = false, multiline = false }: { title: string; onCommit: (p: EditPlan) => void; readOnly?: boolean; multiline?: boolean }) {
+function Harness({ title, onCommit, readOnly = false, multiline = false, allowSection = true, projectId }: { title: string; onCommit: (p: EditPlan) => void; readOnly?: boolean; multiline?: boolean; allowSection?: boolean; projectId?: string }) {
   const [value, setValue] = useState(title)
-  return <TitleField title={title} value={value} onChange={setValue} onCommit={onCommit} projects={projects} labels={[]} ariaLabel="Title" readOnly={readOnly} multiline={multiline} />
+  return <TitleField title={title} value={value} onChange={setValue} onCommit={onCommit} projects={projects} labels={[]} projectId={projectId} sections={sections} allowSection={allowSection} ariaLabel="Title" readOnly={readOnly} multiline={multiline} />
 }
 
 async function edit(field: HTMLInputElement, text: string) {
@@ -185,6 +186,34 @@ describe('TitleField', () => {
       expect(plans).toEqual([{ patch: { title: 'Pay tomorrow' }, labels: [], reminders: [] }])
       await r.unmount()
     })
+  })
+})
+
+describe('sections in a title edit', () => {
+  it('shows a section chip and commits the section plan', async () => {
+    const plans: EditPlan[] = []
+    const r = await render(<Harness title="File the receipts" projectId="p-work" onCommit={(p) => plans.push(p)} />)
+    const field = r.container.querySelector('input')!
+    await edit(field, 'File the receipts /Backlog')
+    expect(r.container.querySelector('[data-chip="section"]')!.textContent).toContain('Backlog')
+    // The suggestion list is open on the exact token; leave the field to commit.
+    await act(async () => { field.blur() })
+    await flush()
+    expect(plans[0].section).toEqual({ id: 's-work-backlog', projectId: 'p-work' })
+    await r.unmount()
+  })
+
+  it('a subtask leaves /Section as text', async () => {
+    const plans: EditPlan[] = []
+    const r = await render(<Harness title="Child" allowSection={false} onCommit={(p) => plans.push(p)} />)
+    const field = r.container.querySelector('input')!
+    await edit(field, 'Child /Backlog')
+    expect(r.container.querySelector('[data-chip="section"]')).toBeNull()
+    await act(async () => { field.blur() })
+    await flush()
+    expect(plans[0].section).toBeUndefined()
+    expect(plans[0].patch.title).toBe('Child /Backlog')
+    await r.unmount()
   })
 })
 

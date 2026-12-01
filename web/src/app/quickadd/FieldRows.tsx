@@ -4,7 +4,7 @@
 // (↑/↓ highlight, Tab edits), so they are not in the tab order themselves; a click
 // edits too. The footer reads the title as it will be saved and the keys.
 import type { ReactNode } from 'react'
-import { findLabel, formatMinutes, type LabelRef } from '../../lib/nlp'
+import { findLabel, formatMinutes, type LabelRef, type SectionRef } from '../../lib/nlp'
 import type { Due } from '../../lib/types'
 import { msg, t, translatedMap } from '../../lib/i18n'
 import { Icon, Kbd } from '../../ui'
@@ -14,7 +14,7 @@ import { ProjectMark } from '../ProjectMark'
 import { FIELD_ICON, FIELD_TOKEN, type FieldKind, type FieldRow, type QuickAddProject } from './fields'
 
 export const FIELD_NAME = translatedMap<FieldKind>({
-  when: msg('When'), project: msg('Project'), label: msg('Label'), priority: msg('Priority'), estimate: msg('Estimate'),
+  when: msg('When'), project: msg('Project'), section: msg('Section'), label: msg('Label'), priority: msg('Priority'), estimate: msg('Estimate'),
   deadline: msg('Deadline'), recurrence: msg('Repeats'), reminder: msg('Reminder'), spent: msg('Time spent'), energy: msg('Energy'), link: msg('Link'),
 })
 
@@ -22,7 +22,7 @@ export const FIELD_NAME = translatedMap<FieldKind>({
 export function fieldHint(kind: FieldKind): string {
   return kind === 'when' ? t('none · type a day or a date') : t('none · type “{token}”', { token: EXAMPLE[kind] ?? '' })
 }
-const EXAMPLE: Partial<Record<FieldKind, string>> = { project: '#', label: '@', priority: 'p1', estimate: '+30m', energy: '~deep' }
+const EXAMPLE: Partial<Record<FieldKind, string>> = { project: '#', section: '/', label: '@', priority: 'p1', estimate: '+30m', energy: '~deep' }
 
 // Literal classes, so the stylesheet keeps them: the P1–P4 ring colours.
 const RING: Record<number, string> = { 1: 'border-p1', 2: 'border-p2', 3: 'border-p3', 4: 'border-p4' }
@@ -30,12 +30,13 @@ const RING: Record<number, string> = { 1: 'border-p1', 2: 'border-p2', 3: 'borde
 interface Line { due: Due | null; datedByPhrase: boolean }
 
 /** A set row's value in words: the project's name and mark, "Priority 2", "30 min". */
-function FieldValue({ row, projects, labels, line }: { row: FieldRow; projects: readonly QuickAddProject[]; labels: readonly LabelRef[]; line?: Line }) {
+function FieldValue({ row, projects, labels, line, sections = [] }: { row: FieldRow; projects: readonly QuickAddProject[]; labels: readonly LabelRef[]; line?: Line; sections?: readonly SectionRef[] }) {
   const chip = row.chip!
   if (chip.kind === 'project') {
     const project = projects.find((x) => x.id === chip.value)
-    return <>{project?.color && <ProjectMark project={{ color: project.color, icon: project.icon }} size="xs" />}{chipText(chip, projects, labels, line).slice(1)}</>
+    return <>{project?.color && <ProjectMark project={{ color: project.color, icon: project.icon }} size="xs" />}{chipText(chip, projects, labels, line, sections).slice(1)}</>
   }
+  if (chip.kind === 'section') return <>{sections.find((s) => s.id === chip.value)?.name ?? String(chip.value)}</>
   if (chip.kind === 'label') {
     const l = findLabel(String(chip.value), labels)
     return l ? <>{chipText(chip, projects, labels, line).slice(1)}</> : <>{t('New label “{name}”', { name: String(chip.value) })}</>
@@ -45,7 +46,7 @@ function FieldValue({ row, projects, labels, line }: { row: FieldRow; projects: 
   return <>{chipText(chip, projects, labels, line)}</>
 }
 
-export function FieldRows({ rows, highlight, chipHighlight, projects, labels, line, onEdit, onDismiss }: {
+export function FieldRows({ rows, highlight, chipHighlight, projects, labels, sections = [], line, onEdit, onDismiss }: {
   rows: readonly FieldRow[]
   /** The row ↑/↓ highlighted, or null. */
   highlight: number | null
@@ -53,6 +54,7 @@ export function FieldRows({ rows, highlight, chipHighlight, projects, labels, li
   chipHighlight: number | null
   projects: readonly QuickAddProject[]
   labels: readonly LabelRef[]
+  sections?: readonly SectionRef[]
   line?: Line
   onEdit: (row: FieldRow) => void
   onDismiss: (row: FieldRow) => void
@@ -69,7 +71,7 @@ export function FieldRows({ rows, highlight, chipHighlight, projects, labels, li
             <Icon name={FIELD_ICON[row.kind]} size={14} className="text-faint" />
             <span className="text-muted">{FIELD_NAME[row.kind]}</span>
             <span className={`flex min-w-0 items-center gap-1.5 truncate ${row.chip ? 'text-default' : 'text-faint'}`}>
-              {row.chip ? <FieldValue row={row} projects={projects} labels={labels} line={line} /> : fieldHint(row.kind)}
+              {row.chip ? <FieldValue row={row} projects={projects} labels={labels} line={line} sections={sections} /> : fieldHint(row.kind)}
             </span>
             <span className="flex items-center gap-1.5">
               {row.chip && (

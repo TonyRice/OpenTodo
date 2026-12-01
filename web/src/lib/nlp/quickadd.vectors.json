@@ -10426,6 +10426,492 @@
     "reminders": [],
     "links": []
    }
+  },
+  {
+   "name": "section: bare in the field project",
+   "line": "File the receipts /Backlog",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projectId": "p-home",
+    "projects": [
+     {"id": "p-home", "name": "Home"},
+     {"id": "p-work", "name": "Work"}
+    ],
+    "sections": [
+     {"id": "s-home-backlog", "name": "Backlog", "project_id": "p-home"},
+     {"id": "s-work-backlog", "name": "Backlog", "project_id": "p-work"}
+    ]
+   },
+   "expect": {
+    "title": "File the receipts",
+    "due": null,
+    "projectId": "p-home",
+    "sectionId": "s-home-backlog",
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+   "name": "section: a project token anywhere scopes the bare section",
+   "line": "File /Backlog #Work",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projects": [
+     {"id": "p-home", "name": "Home"},
+     {"id": "p-work", "name": "Work"}
+    ],
+    "sections": [
+     {"id": "s-home-backlog", "name": "Backlog", "project_id": "p-home"},
+     {"id": "s-work-backlog", "name": "Backlog", "project_id": "p-work"}
+    ]
+   },
+   "expect": {
+    "title": "File",
+    "due": null,
+    "projectId": "p-work",
+    "sectionId": "s-work-backlog",
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+   "name": "section: a qualified section names another project",
+   "line": "File /Home/Backlog",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projects": [
+     {"id": "p-home", "name": "Home"},
+     {"id": "p-work", "name": "Work"}
+    ],
+    "sections": [
+     {"id": "s-home-backlog", "name": "Backlog", "project_id": "p-home"},
+     {"id": "s-work-backlog", "name": "Backlog", "project_id": "p-work"}
+    ]
+   },
+   "expect": {
+    "title": "File",
+    "due": null,
+    "projectId": "p-home",
+    "sectionId": "s-home-backlog",
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+   "name": "section: no cross-project fallback",
+   "line": "File /Backlog",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projectId": "p-work",
+    "projects": [
+     {"id": "p-home", "name": "Home"},
+     {"id": "p-work", "name": "Work"}
+    ],
+    "sections": [
+     {"id": "s-home-backlog", "name": "Backlog", "project_id": "p-home"}
+    ]
+   },
+   "expect": {
+    "title": "File /Backlog",
+    "due": null,
+    "projectId": null,
+    "sectionId": null,
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+   "name": "section: ambiguous without a project",
+   "line": "File /Backlog",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projects": [
+     {"id": "p-home", "name": "Home"},
+     {"id": "p-work", "name": "Work"}
+    ],
+    "sections": [
+     {"id": "s-home-backlog", "name": "Backlog", "project_id": "p-home"},
+     {"id": "s-work-backlog", "name": "Backlog", "project_id": "p-work"}
+    ]
+   },
+   "expect": {
+    "title": "File /Backlog",
+    "due": null,
+    "projectId": null,
+    "sectionId": null,
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+   "name": "section: unique without a project",
+   "line": "File /Backlog",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projects": [
+     {"id": "p-home", "name": "Home"},
+     {"id": "p-work", "name": "Work"}
+    ],
+    "sections": [
+     {"id": "s-work-backlog", "name": "Backlog", "project_id": "p-work"}
+    ]
+   },
+   "expect": {
+    "title": "File",
+    "due": null,
+    "projectId": "p-work",
+    "sectionId": "s-work-backlog",
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+   "name": "section: a path names no project",
+   "line": "Open /usr/local/bin",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projects": [{"id": "p-home", "name": "Home"}],
+    "sections": [{"id": "s-home-backlog", "name": "Backlog", "project_id": "p-home"}]
+   },
+   "expect": {
+    "title": "Open /usr/local/bin",
+    "due": null,
+    "projectId": null,
+    "sectionId": null,
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+   "name": "section: a quoted token stays text",
+   "line": "Review \"/Backlog\"",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projectId": "p-home",
+    "projects": [{"id": "p-home", "name": "Home"}],
+    "sections": [{"id": "s-home-backlog", "name": "Backlog", "project_id": "p-home"}]
+   },
+   "expect": {
+    "title": "Review /Backlog",
+    "due": null,
+    "projectId": null,
+    "sectionId": null,
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+   "name": "section: another project's qualified section after a project token stays",
+   "line": "File /Home/Backlog #Work",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projects": [
+     {"id": "p-home", "name": "Home"},
+     {"id": "p-work", "name": "Work"}
+    ],
+    "sections": [
+     {"id": "s-home-backlog", "name": "Backlog", "project_id": "p-home"},
+     {"id": "s-work-backlog", "name": "Backlog", "project_id": "p-work"}
+    ]
+   },
+   "expect": {
+    "title": "File #Work",
+    "due": null,
+    "projectId": "p-home",
+    "sectionId": "s-home-backlog",
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+   "name": "section: no section data supplied",
+   "line": "File /Backlog",
+   "ctx": {
+    "today": "2026-10-09",
+    "now": "10:00",
+    "languages": ["en"],
+    "projects": [{"id": "p-home", "name": "Home"}]
+   },
+   "expect": {
+    "title": "File /Backlog",
+    "due": null,
+    "projectId": null,
+    "sectionId": null,
+    "labels": [],
+    "priority": null,
+    "estimateMinutes": null,
+    "spentMinutes": null,
+    "recurrence": null,
+    "reminders": []
+   }
+  },
+  {
+    "name": "section: a date is not a spent token",
+    "line": "Pay rent 30/12 /Backlog",
+    "ctx": {
+      "today": "2026-10-09",
+      "now": "10:00",
+      "languages": [
+        "en"
+      ],
+      "dayMonthOrder": "DM",
+      "projectId": "p-home",
+      "projects": [
+        {
+          "id": "p-home",
+          "name": "Home"
+        }
+      ],
+      "sections": [
+        {
+          "id": "s-home-backlog",
+          "name": "Backlog",
+          "project_id": "p-home"
+        }
+      ]
+    },
+    "expect": {
+      "title": "Pay rent",
+      "due": {
+        "date": "2026-12-30"
+      },
+      "projectId": "p-home",
+      "sectionId": "s-home-backlog",
+      "labels": [],
+      "priority": null,
+      "estimateMinutes": null,
+      "spentMinutes": null,
+      "recurrence": null,
+      "reminders": []
+    }
+  },
+  {
+    "name": "section: 1/2 is a date, not spent",
+    "line": "File 1/2 /Backlog",
+    "ctx": {
+      "today": "2026-10-09",
+      "now": "10:00",
+      "languages": [
+        "en"
+      ],
+      "projectId": "p-home",
+      "projects": [
+        {
+          "id": "p-home",
+          "name": "Home"
+        }
+      ],
+      "sections": [
+        {
+          "id": "s-home-backlog",
+          "name": "Backlog",
+          "project_id": "p-home"
+        }
+      ]
+    },
+    "expect": {
+      "title": "File",
+      "due": {
+        "date": "2027-01-02"
+      },
+      "projectId": "p-home",
+      "sectionId": "s-home-backlog",
+      "labels": [],
+      "priority": null,
+      "estimateMinutes": null,
+      "spentMinutes": null,
+      "recurrence": null,
+      "reminders": []
+    }
+  },
+  {
+    "name": "section: spent and estimate with a section",
+    "line": "Draft the offer 30m/2h /Backlog",
+    "ctx": {
+      "today": "2026-10-09",
+      "now": "10:00",
+      "languages": [
+        "en"
+      ],
+      "projectId": "p-home",
+      "projects": [
+        {
+          "id": "p-home",
+          "name": "Home"
+        }
+      ],
+      "sections": [
+        {
+          "id": "s-home-backlog",
+          "name": "Backlog",
+          "project_id": "p-home"
+        }
+      ]
+    },
+    "expect": {
+      "title": "Draft the offer",
+      "due": null,
+      "projectId": "p-home",
+      "sectionId": "s-home-backlog",
+      "labels": [],
+      "priority": null,
+      "estimateMinutes": 120,
+      "spentMinutes": 30,
+      "recurrence": null,
+      "reminders": []
+    }
+  },
+  {
+    "name": "section: Arabic line",
+    "line": "تقرير /Backlog",
+    "ctx": {
+      "today": "2026-10-09",
+      "now": "10:00",
+      "languages": [
+        "ar"
+      ],
+      "projectId": "p-home",
+      "projects": [
+        {
+          "id": "p-home",
+          "name": "Home"
+        }
+      ],
+      "sections": [
+        {
+          "id": "s-home-backlog",
+          "name": "Backlog",
+          "project_id": "p-home"
+        }
+      ]
+    },
+    "expect": {
+      "title": "تقرير",
+      "due": null,
+      "projectId": "p-home",
+      "sectionId": "s-home-backlog",
+      "labels": [],
+      "priority": null,
+      "estimateMinutes": null,
+      "spentMinutes": null,
+      "recurrence": null,
+      "reminders": []
+    }
+  },
+  {
+    "name": "section: Japanese line",
+    "line": "レポート /Backlog",
+    "ctx": {
+      "today": "2026-10-09",
+      "now": "10:00",
+      "languages": [
+        "ja"
+      ],
+      "projectId": "p-home",
+      "projects": [
+        {
+          "id": "p-home",
+          "name": "Home"
+        }
+      ],
+      "sections": [
+        {
+          "id": "s-home-backlog",
+          "name": "Backlog",
+          "project_id": "p-home"
+        }
+      ]
+    },
+    "expect": {
+      "title": "レポート",
+      "due": null,
+      "projectId": "p-home",
+      "sectionId": "s-home-backlog",
+      "labels": [],
+      "priority": null,
+      "estimateMinutes": null,
+      "spentMinutes": null,
+      "recurrence": null,
+      "reminders": []
+    }
+  },
+  {
+    "name": "section: a lone slash is text",
+    "line": "Plan Q3 / Q4",
+    "ctx": {
+      "today": "2026-10-09",
+      "now": "10:00",
+      "languages": [
+        "en"
+      ],
+      "projects": []
+    },
+    "expect": {
+      "title": "Plan Q3 / Q4",
+      "due": null,
+      "projectId": null,
+      "sectionId": null,
+      "labels": [],
+      "priority": null,
+      "estimateMinutes": null,
+      "spentMinutes": null,
+      "recurrence": null,
+      "reminders": []
+    }
   }
  ]
 }

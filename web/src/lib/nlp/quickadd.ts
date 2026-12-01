@@ -9,6 +9,8 @@ export interface QuickAddInput {
   title: string
   due?: Due
   project_id?: string
+  /** Section of `project_id`, from a `/section` token or a section row. */
+  section_id?: string
   /** Label ids (never names). */
   labels?: string[]
   priority?: Priority
@@ -99,6 +101,7 @@ export async function toTaskInput(
   if (r.recurrence) out.recurrence = r.recurrence
   if (r.reminders.length) out.reminders = r.reminders
   if (r.projectId) out.project_id = r.projectId
+  if (r.sectionId) out.section_id = r.sectionId
   if (r.labels.length) {
     const ids: string[] = []
     const created = new Map<string, string>()

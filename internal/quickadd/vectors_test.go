@@ -23,6 +23,7 @@ func TestSharedVectors(t *testing.T) {
 				Title           string     `json:"title"`
 				Due             *Due       `json:"due"`
 				ProjectID       *string    `json:"projectId"`
+				SectionID       *string    `json:"sectionId"`
 				Labels          []string   `json:"labels"`
 				Priority        *int       `json:"priority"`
 				EstimateMinutes *int       `json:"estimateMinutes"`
@@ -61,7 +62,7 @@ func TestSharedVectors(t *testing.T) {
 	for _, c := range file.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			got := Parse(c.Line, c.Ctx)
-			want := Result{Title: c.Expect.Title, Due: c.Expect.Due, ProjectID: deref(c.Expect.ProjectID), Labels: c.Expect.Labels,
+			want := Result{Title: c.Expect.Title, Due: c.Expect.Due, ProjectID: deref(c.Expect.ProjectID), SectionID: deref(c.Expect.SectionID), Labels: c.Expect.Labels,
 				Priority: num(c.Expect.Priority), EstimateMinutes: num(c.Expect.EstimateMinutes), SpentMinutes: num(c.Expect.SpentMinutes), Recurrence: deref(c.Expect.Recurrence),
 				Reminders: c.Expect.Reminders}
 			got.Someday = false

@@ -7,9 +7,11 @@
 // ARIA attributes and a key handler that runs before the field's own.
 import { type KeyboardEvent, type RefObject, useEffect, useId, useMemo, useState } from 'react'
 import { createProject } from '../lib/ops'
-import { energySuggestions, hasExact, insertToken, labelSuggestions, labelToken, PRIORITY_SUGGESTIONS, projectSuggestions, tokenAtCaret, type TokenAtCaret } from '../lib/nlp/suggest'
+import { createSection } from '../lib/sections'
+import { energySuggestions, hasExact, insertToken, labelSuggestions, labelToken, PRIORITY_SUGGESTIONS, projectSuggestions, sectionSuggestions, sectionToken, tokenAtCaret, type TokenAtCaret } from '../lib/nlp/suggest'
+import { matchProject } from '../lib/nlp/attributes'
 import { priorityName } from '../lib/priority'
-import type { LabelRef, ProjectRef } from '../lib/nlp'
+import type { LabelRef, ProjectRef, SectionRef } from '../lib/nlp'
 import { t } from '../lib/i18n'
 import { energyName } from '../lib/energy'
 import { hueFor, Icon } from '../ui'
@@ -31,6 +33,10 @@ export interface TokenSuggestOptions {
   setValue: (next: string) => void
   projects: readonly ProjectRef[]
   labels: readonly LabelRef[]
+  /** The sections the field offers, for `/` suggestions and Create section. */
+  sections?: readonly SectionRef[]
+  /** The current project, for scoping a bare `/Section` and creating one there. */
+  projectId?: string
   /** Off with the per-device parsing switch, and for viewers. */
   enabled: boolean
   /** The account offers energy (task-energy D3): `~` suggests the three levels. */
@@ -45,7 +51,7 @@ export interface TokenSuggestOptions {
   choices?: { items: readonly NextChoice[]; onPick: (choice: NextChoice) => void }
 }
 
-export function useTokenSuggest({ input, value, setValue, projects, labels, enabled, energy = false, reuseProjectId, tickedQuery, onTicked, choices }: TokenSuggestOptions) {
+export function useTokenSuggest({ input, value, setValue, projects, labels, sections = [], projectId, enabled, energy = false, reuseProjectId, tickedQuery, onTicked, choices }: TokenSuggestOptions) {
   const listId = useId()
   const [caret, setCaret] = useState<number | null>(null)
   const [active, setActive] = useState(0)
@@ -69,17 +75,33 @@ export function useTokenSuggest({ input, value, setValue, projects, labels, enab
     if (at.kind === 'priority') return PRIORITY_SUGGESTIONS.map((s) => ({ key: s.token, label: `${s.token} · ${priorityName(s.level)}`, level: s.level, run: () => s.token }))
     const list: Item[] = at.kind === 'project'
       ? projectSuggestions(q, projects).map((s) => ({ key: s.project.id, label: s.project.name, secondary: s.path.join(' › ') || undefined, run: () => s.token }))
-      : labelSuggestions(q, labels).map((s) => ({ key: s.label.id, label: s.label.name, color: s.label.color, run: () => s.token }))
-    if (q.trim() && !hasExact(at.kind, q, projects, labels)) {
-      const name = q.trim()
-      list.push(at.kind === 'project'
+      : at.kind === 'section'
+        ? sectionSuggestions(q, sections, projects, projectId).map((s) => ({ key: s.section.id, label: s.section.name, secondary: s.path.join(' › ') || undefined, run: () => s.token }))
+        : labelSuggestions(q, labels).map((s) => ({ key: s.label.id, label: s.label.name, color: s.label.color, run: () => s.token }))
+    if (q.trim() && !hasExact(at.kind, q, projects, labels, sections, projectId)) {
+      const cut = q.lastIndexOf('/')
+      const name = (cut < 0 ? q : q.slice(cut + 1)).trim()
+      const target = cut < 0 ? (projectId ? projects.find((p) => p.id === projectId) : undefined) : matchProject(`#${q.slice(0, cut)}`, projects)
+      if (at.kind === 'section') {
+        if (name && target) {
+          list.push({
+            key: 'create', label: t('Create section “{name}”', { name }), create: true,
+            run: async () => {
+              const id = await createSection(target.id, name)
+              return sectionToken({ id, name, project_id: target.id }, sections, projects, projectId)
+            },
+          })
+        }
+      } else if (at.kind === 'project') {
         // A project is made now, top-level and personal, through the op log (works offline).
-        ? { key: 'create', label: t('Create project “{name}”', { name }), create: true, run: async () => { await createProject({ name }); return `#${name.replace(/\s+/g, '')}` } }
+        list.push({ key: 'create', label: t('Create project “{name}”', { name }), create: true, run: async () => { await createProject({ name }); return `#${name.replace(/\s+/g, '')}` } })
+      } else {
         // A label is made when the task is saved (toTaskInput), as for any @name.
-        : { key: 'create', label: t('Create label “{name}”', { name }), create: true, run: () => labelToken({ id: '', name }) })
+        list.push({ key: 'create', label: t('Create label “{name}”', { name }), create: true, run: () => labelToken({ id: '', name }) })
+      }
     }
     return list
-  }, [at, projects, labels])
+  }, [at, projects, labels, sections, projectId])
 
   const track = () => {
     const el = input.current
@@ -159,7 +181,7 @@ export function useTokenSuggest({ input, value, setValue, projects, labels, enab
   }
 
   const list = shown ? (
-    <ul id={listId} role="listbox" aria-label={at!.kind === 'project' ? t('Projects') : at!.kind === 'energy' ? t('Energy') : at!.kind === 'priority' ? t('Priority') : t('Labels')} data-token-suggestions={at!.kind}
+    <ul id={listId} role="listbox" aria-label={at!.kind === 'project' ? t('Projects') : at!.kind === 'section' ? t('Sections') : at!.kind === 'energy' ? t('Energy') : at!.kind === 'priority' ? t('Priority') : t('Labels')} data-token-suggestions={at!.kind}
       className="surface-overlay absolute inset-s-0 inset-e-0 top-full z-panel mt-1 max-h-64 overflow-y-auto overscroll-contain p-1 sm:inset-e-auto sm:w-72">
       {items.map((item, i) => (
         <li key={item.key} id={`${listId}-${i}`} role="option" aria-selected={i === Math.min(active, items.length - 1)}
@@ -170,6 +192,8 @@ export function useTokenSuggest({ input, value, setValue, projects, labels, enab
             ? <Icon name="plus" size="xs" className="text-faint" />
             : at!.kind === 'project'
               ? <Icon name="folder" size="xs" className="text-faint" />
+              : at!.kind === 'section'
+              ? <Icon name="rows-3" size="xs" className="text-faint" />
               : at!.kind === 'energy'
               ? <Icon name="zap" size="xs" className="text-faint" />
               : at!.kind === 'priority'

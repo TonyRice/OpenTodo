@@ -7,7 +7,7 @@
 // (quick-add-notes D2), and the send button. The buttons never take focus from the
 // fields, so the keyboard stays up.
 import { distinctChoices, logicalToday, quickChoices } from '../../lib/dates'
-import { findLabel, type Chip, type LabelRef, type ProjectRef } from '../../lib/nlp'
+import { findLabel, type Chip, type LabelRef, type ProjectRef, type SectionRef } from '../../lib/nlp'
 import type { Due } from '../../lib/types'
 import { t } from '../../lib/i18n'
 import { Icon } from '../../ui'
@@ -23,20 +23,23 @@ const DATE_CHIPS = new Set(['today', 'tomorrow', 'next-week'])
 
 // The tools that start a token the line understands. A date has no token (dates are
 // words, "tomorrow"): its tool opens the date picker instead (phone-quickadd-date-picker).
-const TOOLS: FieldKind[] = ['priority', 'label', 'estimate', 'project']
+const TOOLS: FieldKind[] = ['priority', 'label', 'estimate', 'project', 'section']
 const keepFocus = (e: React.MouseEvent) => e.preventDefault()
 
-function chipWords(chip: Chip, projects: readonly ProjectRef[], labels: readonly LabelRef[], line?: { due: Due | null; datedByPhrase: boolean }): string {
-  const text = chipText(chip, projects, labels, line)
+function chipWords(chip: Chip, projects: readonly ProjectRef[], labels: readonly LabelRef[], line?: { due: Due | null; datedByPhrase: boolean }, sections?: readonly SectionRef[]): string {
+  const text = chipText(chip, projects, labels, line, sections)
   if (chip.kind === 'project') return text.slice(1)
   if (chip.kind === 'label') return findLabel(String(chip.value), labels) ? text.slice(1) : t('New label “{name}”', { name: String(chip.value) })
   return text
 }
 
-export function SheetBar({ chips, projects, labels, line, onDismiss, onStart, canSend, energy = false, notes, date }: {
+export function SheetBar({ chips, hasSections = false, projects, labels, sections = [], line, onDismiss, onStart, canSend, energy = false, notes, date }: {
   chips: readonly Chip[]
+  /** The current project has sections: the Section tool has something to offer. */
+  hasSections?: boolean
   projects: readonly QuickAddProject[]
   labels: readonly LabelRef[]
+  sections?: readonly SectionRef[]
   line?: { due: Due | null; datedByPhrase: boolean }
   onDismiss: (chip: Chip) => void
   /** Starts a field's token at the end of the line. */
@@ -49,7 +52,8 @@ export function SheetBar({ chips, projects, labels, line, onDismiss, onStart, ca
   /** The date tool (phone-quickadd-date-picker): opens the date picker above the chips. */
   date?: LineDate
 }) {
-  const tools: FieldKind[] = energy ? [...TOOLS, 'energy'] : TOOLS
+  const allTools: FieldKind[] = energy ? [...TOOLS, 'energy'] : TOOLS
+  const tools = allTools.filter((kind) => kind !== 'section' || hasSections || chips.some((c) => fieldOf(c.kind) === kind))
   const set = new Set(chips.map((c) => fieldOf(c.kind)))
   const placeholders = (['project', 'label'] as const).filter((k) => !set.has(k))
   const { resolved } = useDateTimeFormat()
@@ -67,7 +71,7 @@ export function SheetBar({ chips, projects, labels, line, onDismiss, onStart, ca
                 ? <ProjectMark project={{ color: project.color, icon: project.icon }} size="xs" />
                 : <Icon name={FIELD_ICON[fieldOf(c.kind)]} size={14} className="text-muted" />}
               <span className="sr-only">{FIELD_NAME[fieldOf(c.kind)]}: </span>
-              {chipWords(c, projects, labels, line)}
+              {chipWords(c, projects, labels, line, sections)}
               <button type="button" className="inline-flex h-6 w-6 items-center justify-center rounded-full text-faint hover:bg-sunken hover:text-default" onMouseDown={keepFocus}
                 aria-label={t('Keep “{source}” as text', { source: c.spans.map((s) => s.text).join(' … ') })} onClick={() => onDismiss(c)}>
                 <Icon name="x" size="xs" />

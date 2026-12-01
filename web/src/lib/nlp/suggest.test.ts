@@ -1,9 +1,9 @@
 // Token suggestions (OpenSpec change smart-title-tokens, design D1 and D2).
 import { describe, expect, it } from 'vitest'
-import { matchProject } from './attributes'
+import { matchProject, matchSection } from './attributes'
 import { parse } from './parse'
 import { findLabel } from './quickadd'
-import { energySuggestions, hasExact, insertToken, labelSuggestions, PRIORITY_SUGGESTIONS, projectSuggestions, tokenAtCaret } from './suggest'
+import { energySuggestions, hasExact, insertToken, labelSuggestions, PRIORITY_SUGGESTIONS, projectSuggestions, sectionSuggestions, sectionToken, tokenAtCaret } from './suggest'
 
 const projects = [
   { id: 'p-home', name: 'Home' }, { id: 'p-homework', name: 'Homework' }, { id: 'p-reno', name: 'Home renovation' },
@@ -11,6 +11,16 @@ const projects = [
   { id: 'p-cafe', name: 'Café plans' }, { id: 'p-old', name: 'Old', archived: true },
 ]
 const labels = [{ id: 'l1', name: 'errand' }, { id: 'l2', name: 'deep work' }, { id: 'l3', name: 'gone', deleted_at: 1 }]
+const sections = [
+  { id: 's-home-backlog', name: 'Backlog', project_id: 'p-home' },
+  { id: 's-home-progress', name: 'In progress', project_id: 'p-home' },
+  { id: 's-work-backlog', name: 'Backlog', project_id: 'p-work' },
+  { id: 's-home-docs', name: 'Docs', project_id: 'p-home' },
+  { id: 's-docs-backlog', name: 'Docs', project_id: 'p-work-docs' },
+  { id: 's-old', name: 'Backlog', project_id: 'p-old' },
+  { id: 's-gone', name: 'Gone', project_id: 'p-home', deleted_at: 1 },
+  { id: 's-slash', name: 'A/B', project_id: 'p-home' },
+]
 
 describe('tokenAtCaret', () => {
   it('finds a # or @ at the start of the word under the caret', () => {
@@ -77,6 +87,48 @@ describe('projectSuggestions', () => {
   })
 })
 
+describe('section suggestions', () => {
+  it('finds a / token and inserts one that resolves to exactly that section', () => {
+    expect(tokenAtCaret('File /Back', 10)).toEqual({ kind: 'section', start: 5, end: 10, query: 'Back' })
+    expect(tokenAtCaret('File /Work/Bac', 14)).toEqual({ kind: 'section', start: 5, end: 14, query: 'Work/Bac' })
+    expect(tokenAtCaret('Read "/Back', 11)).toBeNull()
+    for (const current of [undefined, 'p-home', 'p-work']) {
+      for (const s of [...sectionSuggestions('back', sections, projects, current), ...sectionSuggestions('Work/back', sections, projects, current), ...sectionSuggestions('', sections, projects, current)]) {
+        expect(matchSection(s.token, sections, projects, current)?.id, s.token).toBe(s.section.id)
+      }
+    }
+  })
+
+  it('ranks the current project first, filters a qualified query, and omits archived, deleted and slash names', () => {
+    expect(sectionSuggestions('back', sections, projects, 'p-home')[0].section.id).toBe('s-home-backlog')
+    expect(sectionSuggestions('back', sections, projects, 'p-work')[0].section.id).toBe('s-work-backlog')
+    expect(sectionSuggestions('Work/back', sections, projects, 'p-home').map((s) => s.section.id)).toEqual(['s-work-backlog'])
+    expect(sectionSuggestions('old', sections, projects)).toEqual([])
+    expect(sectionSuggestions('gone', sections, projects)).toEqual([])
+    expect(sectionSuggestions('', sections, projects).map((s) => s.section.id)).not.toContain('s-slash')
+    expect(sectionSuggestions('a/b', sections, projects)).toEqual([])
+  })
+
+  it('shows the project path and uses it when the name is shared', () => {
+    const home = sectionSuggestions('back', sections, projects, 'p-home')
+    expect(home.find((s) => s.section.id === 's-home-backlog')?.path).toEqual(['Home'])
+    expect(sectionToken(sections[1], sections, projects, 'p-home')).toBe('/Inprogress')
+    expect(sectionToken(sections[4], sections, projects)).toBe('/Work/Docs/Docs')
+    expect(sectionToken(sections[3], sections, projects)).toBe('/Home/Docs')
+    expect(sectionToken(sections[2], sections, projects, 'p-home')).toBe('/Work/Backlog')
+  })
+
+  it('offers Create only when the target project has no section with that exact name', () => {
+    expect(hasExact('section', 'Backlog', projects, labels, sections, 'p-home')).toBe(true)
+    expect(hasExact('section', 'Backlog', projects, labels, sections, 'p-work')).toBe(true)
+    expect(hasExact('section', 'Docs', projects, labels, sections, 'p-home')).toBe(true)
+    expect(hasExact('section', 'Garden', projects, labels, sections, 'p-home')).toBe(false)
+    expect(hasExact('section', 'Home/Backlog', projects, labels, sections)).toBe(true)
+    expect(hasExact('section', 'Home/New', projects, labels, sections)).toBe(false)
+    expect(hasExact('section', 'New', projects, labels, sections)).toBe(true)
+  })
+})
+
 describe('labelSuggestions', () => {
   it('suggests live labels and inserts a token that finds them, spaces as dashes', () => {
     const s = labelSuggestions('d', labels)
@@ -119,7 +171,7 @@ describe('Dutch lines', () => {
   })
 
   it('explains an unmatched #token while the Dutch date words still parse', () => {
-    expect(nl('Snoeien elke zaterdag #tuinn')).toMatchObject({ recurrence: 'every saturday', unmatched: [{ span: { start: 22, end: 28, text: '#tuinn' }, reason: 'none' }] })
+    expect(nl('Snoeien elke zaterdag #tuinn')).toMatchObject({ recurrence: 'every saturday', unmatched: [{ kind: 'project', span: { start: 22, end: 28, text: '#tuinn' }, reason: 'none' }] })
     expect(nl('Snoeien op vr #tuin').unmatched).toEqual([])
     expect(nl('Snoeien op vr #tui').unmatched).toEqual([expect.objectContaining({ reason: 'ambiguous', count: 2 })])
   })

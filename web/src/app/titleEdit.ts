@@ -4,9 +4,11 @@
 // moves the task first (a move across sharing scopes follows the copy); a repeat rule
 // goes through setRecurrence, which plans the series. Locally first, offline too.
 import { createLabel, LabelExistsError } from '../lib/labels'
+import { getTask } from '../lib/localData'
 import { findLabel, type LabelRef } from '../lib/nlp'
 import type { EditPlan } from '../lib/nlp/edit'
 import { setRecurrence } from '../lib/ops'
+import { endOfSection } from '../lib/sections'
 import type { Task } from '../lib/types'
 import { titleEditUndoable, titleUndoable } from '../lib/undoActions'
 import { showUndoToast } from './bulk/toastStore'
@@ -40,6 +42,18 @@ export async function applyTitleEdit(task: Task, plan: EditPlan, labels: readonl
     }
     if (ids.length !== task.labels.length) patch.labels = ids
   }
+  if (plan.section?.projectId) {
+    let current = await getTask(id)
+    if (current && current.project_id !== plan.section.projectId) {
+      id = await moveWithUndo(id, plan.section.projectId, projectName?.(plan.section.projectId) ?? t('the project'))
+      current = await getTask(id)
+    }
+    if (current && (current.section_id ?? null) !== plan.section.id) {
+      patch.section_id = plan.section.id
+      // An explicit section move lands last, as the task panel's picker does.
+      patch.position = await endOfSection(current, plan.section.id)
+    }
+  }
   const r = await titleEditUndoable(id, patch, plan.reminders, plan.links)
   if (recurrence) await setRecurrence(id, recurrence)
   if (r.entry) showUndoToast(r.label, r.entry.id)
@@ -53,7 +67,7 @@ export async function applyTitleEdit(task: Task, plan: EditPlan, labels: readonl
  */
 export async function commitTitleEdit(task: Task, plan: EditPlan, labels: readonly LabelRef[], projectName?: (id: string) => string): Promise<string> {
   const fields = Object.keys(plan.patch)
-  const extras = plan.labels.length + plan.reminders.length + (plan.links?.length ?? 0)
+  const extras = plan.labels.length + plan.reminders.length + (plan.links?.length ?? 0) + (plan.section ? 1 : 0)
   if (!fields.length && !extras) return task.id
   if (fields.length === 1 && plan.patch.title && !extras) {
     // One step of undo history; no toast, as for the panel's other single edits (undo-rename).
